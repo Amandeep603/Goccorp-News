@@ -13,7 +13,7 @@ interface HindiNewsPageProps {
 const ITEMS_PER_PAGE = 10;
 
 export async function generateMetadata(): Promise<Metadata> {
-  const title = `हिन्दी न्यूज़ (Hindi News) | ${SITE_NAME}`;
+  const title = "हिन्दी न्यूज़ (Hindi News)";
   const description =
     "सार्वजनिक क्षेत्र उपक्रम (PSUs), शासन, अर्थव्यवस्था एवं उद्योग जगत के नवीनतम प्रामाणिक समाचार एवं विशेष विश्लेषण हिन्दी में।";
 

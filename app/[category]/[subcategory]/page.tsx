@@ -27,7 +27,7 @@ export async function generateMetadata({
       .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
       .join(" ");
 
-  const title = `${titleText} News | GovCorp News`;
+  const title = `${titleText} News`;
   const description = `Latest reporting, developments, and policy updates in ${titleText} on GovCorp News.`;
   const canonicalUrl = `/${categorySlug}/${subcategorySlug}`;
 

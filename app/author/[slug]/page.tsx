@@ -27,11 +27,11 @@ export async function generateMetadata({
 
   if (!author) {
     return {
-      title: "Author Not Found | GovCorp News",
+      title: "Author Not Found",
     };
   }
 
-  const title = `${author.name} — Articles | GovCorp News`;
+  const title = `${author.name} — Articles`;
   const description =
     author.bio ||
     `Read all reporting, analysis, and articles by ${author.name} on GovCorp News.`;

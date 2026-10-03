@@ -14,7 +14,7 @@ interface TopStoriesPageProps {
 const ITEMS_PER_PAGE = 10;
 
 export async function generateMetadata(): Promise<Metadata> {
-  const title = `Top Stories | ${SITE_NAME}`;
+  const title = "Top Stories";
   const description = "Explore top editorial stories, breaking reports, and featured developments across India's PSU and corporate sectors.";
 
   return {

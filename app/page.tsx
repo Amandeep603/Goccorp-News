@@ -4,13 +4,21 @@ import Link from "next/link";
 import prisma from "@/lib/prisma";
 import ArticleCard, { getBadgeColor, getCompanyRatnaBadge } from "@/components/public/ArticleCard";
 import ArticleImage from "@/components/public/ArticleImage";
-import { DEFAULT_SITE_TITLE, DEFAULT_SITE_DESCRIPTION, DEFAULT_OG_IMAGE, SITE_NAME } from "@/lib/seo";
+import {
+  DEFAULT_SITE_TITLE,
+  DEFAULT_SITE_DESCRIPTION,
+  DEFAULT_OG_IMAGE,
+  SITE_NAME,
+  getHomeStructuredData,
+} from "@/lib/seo";
 import { t } from "@/lib/i18n";
 
 export const revalidate = 60;
 
 export const metadata: Metadata = {
-  title: DEFAULT_SITE_TITLE,
+  title: {
+    absolute: DEFAULT_SITE_TITLE,
+  },
   description: DEFAULT_SITE_DESCRIPTION,
   alternates: {
     canonical: "/",
@@ -180,8 +188,16 @@ export default async function Home() {
       })
       : "";
 
+  const homeJsonLd = getHomeStructuredData();
+
   return (
     <div className="w-full bg-background pb-14">
+      {/* Schema.org NewsMediaOrganization & WebSite JSON-LD */}
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(homeJsonLd) }}
+      />
+
       {/* 1. Breaking News Ticker Strip (only if published articles exist) */}
       {tickerArticles.length > 0 && (
         <section className="bg-white border-b border-gray-200 shadow-2xs overflow-hidden">

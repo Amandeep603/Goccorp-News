@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Metadata } from "next";
 import prisma from "@/lib/prisma";
 import ArticleCard from "@/components/public/ArticleCard";
+import { getBaseUrl } from "@/lib/seo";
 
 export const revalidate = 60;
 
@@ -21,6 +22,7 @@ export async function generateMetadata({
 
   const category = await prisma.category.findFirst({
     where: { slug },
+    include: { parent: true },
   });
 
   const categoryTitle =
@@ -30,9 +32,13 @@ export async function generateMetadata({
       .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
       .join(" ");
 
-  const title = `${categoryTitle} News | GovCorp News`;
+  const title = `${categoryTitle} News`;
   const description = `Latest public sector enterprise news, analysis, and government policy updates in ${categoryTitle}.`;
-  const canonicalUrl = `/${slug}`;
+  
+  // Canonical URL: if this is a subcategory visited at root, point canonical to /parent/sub
+  const canonicalUrl = category?.parent
+    ? `/${category.parent.slug}/${category.slug}`
+    : `/${slug}`;
 
   return {
     title,
@@ -145,8 +151,78 @@ export default async function CategoryPage({
     orderBy: { name: "asc" },
   });
 
+  const baseUrl = getBaseUrl();
+  const canonicalPath = category.parent ? `/${category.parent.slug}/${category.slug}` : `/${category.slug}`;
+  const canonicalUrl = `${baseUrl}${canonicalPath}`;
+
+  const breadcrumbItems = [
+    {
+      "@type": "ListItem",
+      position: 1,
+      name: "Home",
+      item: baseUrl,
+    },
+  ];
+
+  if (category.parent) {
+    breadcrumbItems.push({
+      "@type": "ListItem",
+      position: 2,
+      name: category.parent.name,
+      item: `${baseUrl}/${category.parent.slug}`,
+    });
+    breadcrumbItems.push({
+      "@type": "ListItem",
+      position: 3,
+      name: category.name,
+      item: canonicalUrl,
+    });
+  } else {
+    breadcrumbItems.push({
+      "@type": "ListItem",
+      position: 2,
+      name: category.name,
+      item: canonicalUrl,
+    });
+  }
+
+  const categoryJsonLd = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "CollectionPage",
+        "@id": `${canonicalUrl}#webpage`,
+        url: canonicalUrl,
+        name: `${category.name} News | GovCorp News`,
+        description: `Latest public sector enterprise news, analysis, and government policy updates in ${category.name}.`,
+        publisher: {
+          "@type": "NewsMediaOrganization",
+          name: "GovCorp News",
+          url: baseUrl,
+          logo: {
+            "@type": "ImageObject",
+            url: `${baseUrl}/logo.png`,
+            width: 600,
+            height: 60,
+          },
+        },
+      },
+      {
+        "@type": "BreadcrumbList",
+        "@id": `${canonicalUrl}#breadcrumb`,
+        itemListElement: breadcrumbItems,
+      },
+    ],
+  };
+
   return (
     <div className="w-full bg-background min-h-[70vh] pb-20 font-sans">
+      {/* Schema.org CollectionPage & BreadcrumbList JSON-LD */}
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(categoryJsonLd) }}
+      />
+
       {/* Category Header Banner */}
       <section className="bg-white border-b border-gray-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">

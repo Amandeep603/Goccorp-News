@@ -36,15 +36,17 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     },
   });
 
-  const categoryRoutes: MetadataRoute.Sitemap = categories.map((cat) => {
-    const path = cat.parent ? `/${cat.parent.slug}/${cat.slug}` : `/${cat.slug}`;
-    return {
-      url: `${baseUrl}${path}`,
-      lastModified: new Date(),
-      changeFrequency: "daily",
-      priority: 0.8,
-    };
-  });
+  const categoryRoutes: MetadataRoute.Sitemap = categories
+    .filter((cat) => cat.slug !== "home" && cat.slug !== "hindi-news")
+    .map((cat) => {
+      const path = cat.parent ? `/${cat.parent.slug}/${cat.slug}` : `/${cat.slug}`;
+      return {
+        url: `${baseUrl}${path}`,
+        lastModified: new Date(),
+        changeFrequency: "daily",
+        priority: cat.parent ? 0.75 : 0.85,
+      };
+    });
 
   // 3. Published Articles ONLY (excludes drafts)
   const articles = await prisma.article.findMany({
@@ -65,8 +67,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const articleRoutes: MetadataRoute.Sitemap = articles.map((article) => ({
     url: `${baseUrl}/article/${article.slug}`,
     lastModified: article.updatedAt || article.publishedAt || article.createdAt,
-    changeFrequency: "weekly",
-    priority: 0.7,
+    changeFrequency: "daily",
+    priority: 0.8,
   }));
 
   // 4. Authors (with valid slugs)
