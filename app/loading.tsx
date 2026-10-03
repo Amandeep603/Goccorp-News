@@ -10,9 +10,9 @@ export default function HomeLoading() {
       {/* Main Container */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-5 space-y-8">
         {/* 2. Hero Section Skeleton */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Main Hero Card */}
-          <div className="lg:col-span-7 xl:col-span-8 bg-white rounded-xs border border-gray-200 p-5 sm:p-6 flex flex-col justify-between">
+          <div className="lg:col-span-7 xl:col-span-8 bg-white rounded-xs border border-gray-200 p-5 sm:p-6 h-fit">
             <div>
               {/* Category Badge skeleton */}
               <div className="flex items-center gap-2 mb-3">
@@ -44,7 +44,7 @@ export default function HomeLoading() {
           </div>
 
           {/* Side Feed Skeleton */}
-          <div className="lg:col-span-5 xl:col-span-4 bg-white rounded-xs border border-gray-200 p-4 sm:p-5 flex flex-col justify-between space-y-4">
+          <div className="lg:col-span-5 xl:col-span-4 bg-white rounded-xs border border-gray-200 p-4 sm:p-5 h-fit space-y-4">
             <div className="pb-2 border-b-2 border-navy flex items-center justify-between">
               <div className="h-4 w-24 bg-navy/20 rounded-xs" />
               <div className="h-3 w-16 bg-gray-200 rounded-xs" />

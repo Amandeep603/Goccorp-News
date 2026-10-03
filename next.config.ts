@@ -4,7 +4,7 @@ const cspHeader = `
   default-src 'self';
   script-src 'self' 'unsafe-inline' 'unsafe-eval' https://translate.google.com https://translate.googleapis.com https://translate-pa.googleapis.com;
   style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://www.gstatic.com;
-  img-src 'self' data: blob: https://placehold.co https://images.unsplash.com https://www.google.com https://translate.google.com https://translate.googleapis.com https://www.gstatic.com https://*.public.blob.vercel-storage.com;
+  img-src 'self' data: blob: https: https://placehold.co https://images.unsplash.com https://*.unsplash.com https://www.google.com https://translate.google.com https://translate.googleapis.com https://www.gstatic.com https://*.vercel-storage.com https://*.blob.vercel-storage.com https://*.public.blob.vercel-storage.com https://wtcmngdkiorakwyh.public.blob.vercel-storage.com;
   font-src 'self' data: https://fonts.gstatic.com;
   connect-src 'self' https: https://translate.googleapis.com https://translate-pa.googleapis.com;
   frame-src 'self' data: blob: https://translate.google.com https://translate.googleapis.com;
@@ -16,7 +16,8 @@ const cspHeader = `
 
 const nextConfig: NextConfig = {
   images: {
-    unoptimized: true,
+    dangerouslyAllowLocalIP: true,
+    formats: ["image/avif", "image/webp"],
     remotePatterns: [
       {
         protocol: "https",
@@ -28,7 +29,27 @@ const nextConfig: NextConfig = {
       },
       {
         protocol: "https",
+        hostname: "*.unsplash.com",
+      },
+      {
+        protocol: "https",
+        hostname: "wtcmngdkiorakwyh.public.blob.vercel-storage.com",
+      },
+      {
+        protocol: "https",
         hostname: "*.public.blob.vercel-storage.com",
+      },
+      {
+        protocol: "https",
+        hostname: "**.public.blob.vercel-storage.com",
+      },
+      {
+        protocol: "https",
+        hostname: "*.vercel-storage.com",
+      },
+      {
+        protocol: "https",
+        hostname: "**.vercel-storage.com",
       },
     ],
   },

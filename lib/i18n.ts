@@ -14,6 +14,8 @@ export const HINDI_UI: Record<string, string> = {
   Jobs: "नौकरियां",
   Government: "सरकार",
   Analysis: "विश्लेषण",
+  "Hindi News": "हिन्दी न्यूज़",
+  "हिन्दी न्यूज़": "हिन्दी न्यूज़",
   More: "अन्य",
 
   // Companies Sub-categories
@@ -59,6 +61,11 @@ export const HINDI_UI: Record<string, string> = {
   "Live Editorial": "संपादकीय चयन",
   "Featured Story": "मुख्य समाचार",
   "Latest News": "ताज़ा अपडेट्स",
+  "Latest Updates": "ताज़ा अपडेट्स",
+  "Fresh Wire": "लाइव वायर",
+  "States News": "राज्यों के समाचार",
+  "Government & Policy": "सरकार और नीतियां",
+  "View Section": "पूरा अनुभाग देखें",
   "Editorial Staff": "संपादकीय टीम",
 
   // Action Buttons & Links
@@ -88,6 +95,10 @@ export const HINDI_UI: Record<string, string> = {
  * Returns the curated translation if in Hindi mode, otherwise the original English label.
  */
 export function t(key: string, isHindi?: boolean): string {
+  const trimmed = key ? key.trim() : "";
+  if (trimmed === "Hindi News" || trimmed === "हिन्दी न्यूज़") {
+    return "हिन्दी न्यूज़";
+  }
   if (!isHindi) return key;
-  return HINDI_UI[key.trim()] || key;
+  return HINDI_UI[trimmed] || key;
 }

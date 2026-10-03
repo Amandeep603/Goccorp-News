@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Metadata } from "next";
-import { cookies } from "next/headers";
 import prisma from "@/lib/prisma";
 import ArticleCard from "@/components/public/ArticleCard";
 
@@ -72,8 +71,7 @@ export default async function CategoryPage({
 }: CategoryPageProps) {
   const { category: rawCategorySlug } = await params;
   const { page: rawPage } = await searchParams;
-  const cookieStore = await cookies();
-  const lang = cookieStore.get("lang")?.value;
+  const lang = "en";
 
   const categorySlug = decodeURIComponent(rawCategorySlug).toLowerCase().trim();
 

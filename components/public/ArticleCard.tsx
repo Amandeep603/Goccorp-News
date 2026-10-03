@@ -1,6 +1,5 @@
-import Image from "next/image";
 import Link from "next/link";
-import ArticleImagePlaceholder from "./ArticleImagePlaceholder";
+import ArticleImage from "./ArticleImage";
 
 export interface PublicArticleCardProps {
   id: string;
@@ -178,19 +177,14 @@ export default function ArticleCard({
         className="w-20 h-20 sm:w-24 sm:h-24 shrink-0 rounded-xs overflow-hidden bg-navy relative block border border-gray-100 group-hover:border-navy/40 transition-colors"
         aria-label={displayTitle}
       >
-        {hasValidImage ? (
-          <Image
-            src={article.imageUrl!}
-            alt={displayTitle}
-            fill
-            loading="lazy"
-            sizes="(max-width: 640px) 80px, 96px"
-            className="object-cover group-hover:scale-105 transition-transform duration-300"
-            unoptimized={article.imageUrl!.startsWith("/uploads/") || article.imageUrl!.includes("blob.vercel-storage.com")}
-          />
-        ) : (
-          <ArticleImagePlaceholder iconClassName="w-7 h-7 text-white/25" />
-        )}
+        <ArticleImage
+          src={article.imageUrl}
+          alt={displayTitle}
+          category={categoryName}
+          sizes="(max-width: 640px) 80px, 96px"
+          className="object-cover group-hover:scale-105 transition-transform duration-300"
+          placeholderIconClassName="w-6 h-6"
+        />
       </Link>
     </article>
   );

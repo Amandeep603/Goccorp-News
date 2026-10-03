@@ -13,7 +13,8 @@ async function main() {
     { name: "Jobs", slug: "jobs", order: 6 },
     { name: "Government", slug: "government", order: 7 },
     { name: "Analysis", slug: "analysis", order: 8 },
-    { name: "More", slug: "more", order: 9 },
+    { name: "हिन्दी न्यूज़", slug: "hindi-news", order: 9 },
+    { name: "More", slug: "more", order: 10 },
   ];
 
   const parentMap = new Map<string, string>(); // slug -> id

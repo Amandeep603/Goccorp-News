@@ -224,7 +224,13 @@ export default function ArticleForm({
   const handleTitleChange = (newTitle: string) => {
     setTitle(newTitle);
     if (!slugManuallyEdited) {
-      setSlug(generateSlug(newTitle));
+      const generated = generateSlug(newTitle);
+      if (generated) {
+        setSlug(generated);
+      } else if (newTitle.trim()) {
+        // Fallback for non-ASCII / Hindi titles
+        setSlug(`hindi-news-${Date.now().toString(36)}`);
+      }
     }
   };
 
@@ -802,16 +808,21 @@ export default function ArticleForm({
                 <option value="">-- Select Category --</option>
                 {parentCategories.map((parent) => {
                   const subs = childCategories.filter((c) => c.parentId === parent.id);
+                  const isHindiSection = parent.slug === "hindi-news" || parent.name === "हिन्दी न्यूज़";
+                  const label = isHindiSection ? `${parent.name} (Hindi News)` : parent.name;
                   return (
-                    <optgroup key={parent.id} label={parent.name}>
+                    <optgroup key={parent.id} label={label}>
                       {subs.length === 0 ? (
-                        <option value={parent.id}>{parent.name}</option>
+                        <option value={parent.id}>{label}</option>
                       ) : (
-                        subs.map((sub) => (
-                          <option key={sub.id} value={sub.id}>
-                            {sub.name}
-                          </option>
-                        ))
+                        <>
+                          <option value={parent.id}>{label} (Main / Overview)</option>
+                          {subs.map((sub) => (
+                            <option key={sub.id} value={sub.id}>
+                              {sub.name}
+                            </option>
+                          ))}
+                        </>
                       )}
                     </optgroup>
                   );

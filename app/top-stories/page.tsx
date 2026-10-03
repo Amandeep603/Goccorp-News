@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { Metadata } from "next";
-import { cookies } from "next/headers";
 import prisma from "@/lib/prisma";
 import ArticleCard from "@/components/public/ArticleCard";
 import { t } from "@/lib/i18n";
@@ -47,9 +46,8 @@ export default async function TopStoriesPage({ searchParams }: TopStoriesPagePro
   const currentPage = Math.max(1, parseInt(page || "1", 10) || 1);
   const skip = (currentPage - 1) * ITEMS_PER_PAGE;
 
-  const cookieStore = await cookies();
-  const lang = cookieStore.get("lang")?.value;
-  const isHi = lang === "hi";
+  const isHi = false;
+  const lang = "en";
 
   // Query top stories (isTopStory: true or isFeatured: true first, ordered by priority)
   const whereCondition = {

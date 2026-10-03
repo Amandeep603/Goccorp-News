@@ -4,9 +4,11 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import SearchModal from "./SearchModal";
+import dynamic from "next/dynamic";
 import { loadGoogleTranslateScript } from "@/components/public/GoogleTranslate";
 import { t } from "@/lib/i18n";
+
+const SearchModal = dynamic(() => import("./SearchModal"), { ssr: false });
 
 export type SubItem = {
   id?: string;
@@ -42,6 +44,13 @@ export default function Header({ initialNavItems = [] }: HeaderProps = {}) {
       setNavItems(initialNavItems);
     }
   }, [initialNavItems]);
+
+  // Reset dropdowns and mobile menu on route change
+  useEffect(() => {
+    setOpenDropdown(null);
+    setMobileOpenDropdown(null);
+    setMobileMenuOpen(false);
+  }, [pathname]);
 
   // Fetch from Category API only if initial items were missing on mount
   useEffect(() => {
@@ -269,9 +278,20 @@ export default function Header({ initialNavItems = [] }: HeaderProps = {}) {
                   ) : (
                     <Link
                       href={item.href}
-                      className="inline-flex items-center py-3.5 px-2 transition-colors relative border-b-2 border-transparent text-navy hover:text-saffron hover:border-saffron"
+                      className={`inline-flex items-center py-3.5 px-2 transition-colors relative border-b-2 ${
+                        item.slug === "hindi-news" || item.name === "हिन्दी न्यूज़" || item.name === "Hindi News"
+                          ? "border-transparent text-amber-900 font-semibold hover:text-saffron hover:border-saffron"
+                          : "border-transparent text-navy hover:text-saffron hover:border-saffron"
+                      } ${pathname === item.href ? "!border-saffron !text-saffron" : ""}`}
                     >
-                      <span className="notranslate" translate="no">{t(item.name, isHi)}</span>
+                      {(item.slug === "hindi-news" || item.name === "हिन्दी न्यूज़" || item.name === "Hindi News") ? (
+                        <span className="notranslate inline-flex items-center gap-1.5" translate="no">
+                          <span className="w-1.5 h-1.5 rounded-full bg-saffron inline-block"></span>
+                          {t(item.name, isHi)}
+                        </span>
+                      ) : (
+                        <span className="notranslate" translate="no">{t(item.name, isHi)}</span>
+                      )}
                     </Link>
                   )}
 
@@ -409,10 +429,21 @@ export default function Header({ initialNavItems = [] }: HeaderProps = {}) {
                           <Link
                             href={item.href}
                             onClick={() => setMobileMenuOpen(false)}
-                            className="block py-3 font-medium text-navy hover:text-saffron transition-colors notranslate"
+                            className={`block py-3 font-medium transition-colors notranslate ${
+                              item.slug === "hindi-news" || item.name === "हिन्दी न्यूज़" || item.name === "Hindi News"
+                                ? "text-amber-900 font-semibold flex items-center gap-2"
+                                : "text-navy hover:text-saffron"
+                            }`}
                             translate="no"
                           >
-                            {t(item.name, isHi)}
+                            {(item.slug === "hindi-news" || item.name === "हिन्दी न्यूज़" || item.name === "Hindi News") ? (
+                              <>
+                                <span className="w-2 h-2 rounded-full bg-saffron inline-block"></span>
+                                <span>{t(item.name, isHi)}</span>
+                              </>
+                            ) : (
+                              t(item.name, isHi)
+                            )}
                           </Link>
                         )}
                       </li>

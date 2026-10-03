@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
-import { cookies } from "next/headers";
 import prisma from "@/lib/prisma";
 import ArticleCard, { getBadgeColor, getCompanyRatnaBadge } from "@/components/public/ArticleCard";
-import ArticleImagePlaceholder from "@/components/public/ArticleImagePlaceholder";
+import ArticleImage from "@/components/public/ArticleImage";
 import { DEFAULT_SITE_TITLE, DEFAULT_SITE_DESCRIPTION, DEFAULT_OG_IMAGE, SITE_NAME } from "@/lib/seo";
 import { t } from "@/lib/i18n";
 
@@ -41,9 +40,8 @@ export const metadata: Metadata = {
 };
 
 export default async function Home() {
-  const cookieStore = await cookies();
-  const lang = cookieStore.get("lang")?.value;
-  const isHi = lang === "hi";
+  const isHi = false;
+  const lang = "en";
 
   // 1. Fetch Ticker Articles (3-4 most recent published titles)
   const tickerArticles = await prisma.article.findMany({
@@ -100,12 +98,28 @@ export default async function Home() {
     }
   }
 
-  // 4. Fetch Category Section Blocks (Companies, Market, Sectors, Government)
-  const targetSections = [
+  // 4. Fetch Latest News Articles for Left Column below Featured Story
+  let latestNewsArticles: NonNullable<typeof heroMain>[] = [];
+  if (heroMain) {
+    const excludedIds = [heroMain.id, ...heroSideArticles.map((a) => a.id)];
+    latestNewsArticles = await prisma.article.findMany({
+      where: {
+        status: "published",
+        id: { notIn: excludedIds },
+      },
+      include: { category: true, author: true, company: true },
+      orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
+      take: 4,
+    });
+  }
+
+  // 5. Fetch Category Section Blocks (Sectors, Government & Policy, States News, Companies, Market)
+  const targetSections: { title: string; slug: string; excludeSubSlug?: string }[] = [
+    { title: "Sectors", slug: "sectors" },
+    { title: "Government & Policy", slug: "government", excludeSubSlug: "states" },
+    { title: "States News", slug: "states" },
     { title: "Companies", slug: "companies" },
     { title: "Market", slug: "market" },
-    { title: "Sectors", slug: "sectors" },
-    { title: "Government", slug: "government" },
   ];
 
   const sectionsWithArticles = await Promise.all(
@@ -119,8 +133,12 @@ export default async function Home() {
         return { title: sec.title, slug: sec.slug, items: [] };
       }
 
-      // Include parent category ID and all subcategory IDs
-      const categoryIds = [category.id, ...category.children.map((c) => c.id)];
+      // Include parent category ID and child subcategory IDs (excluding any specifically excluded child)
+      const childCategories = sec.excludeSubSlug
+        ? category.children.filter((c) => c.slug !== sec.excludeSubSlug)
+        : category.children;
+
+      const categoryIds = [category.id, ...childCategories.map((c) => c.id)];
 
       const items = await prisma.article.findMany({
         where: {
@@ -204,17 +222,17 @@ export default async function Home() {
       {/* Main Page Container */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-5 space-y-8">
         {/* 2. Hero Section (WSJ-inspired Dense / Text-Forward Layout) */}
-        {heroMain ? (
+        {heroMain && (
           <section aria-label="Featured News">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-              {/* Featured Main Article: Prominent Text paired with Compact (~40% height) Image */}
-              <div className={heroSideArticles.length > 0 ? "lg:col-span-7 xl:col-span-8" : "lg:col-span-12"}>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* Featured Main Article & Latest News in Left Column */}
+              <div className={heroSideArticles.length > 0 ? "lg:col-span-7 xl:col-span-8 flex flex-col gap-5" : "lg:col-span-12 flex flex-col gap-5"}>
                 {(() => {
                   const heroTitle = isHi && heroMain.titleHi?.trim() ? heroMain.titleHi : heroMain.title;
                   const heroSummary = isHi && heroMain.summaryHi?.trim() ? heroMain.summaryHi : heroMain.summary;
 
                   return (
-                    <article className="group bg-white rounded-xs border border-gray-200 p-5 sm:p-6 flex flex-col justify-between h-full transition-shadow hover:shadow-xs">
+                    <article className="group bg-white rounded-xs border border-gray-200 p-5 sm:p-6 flex flex-col justify-between h-fit transition-shadow hover:shadow-xs shadow-2xs">
                       <div>
                         {/* Category & Ratna Badges */}
                         <div className="flex items-center gap-1.5 mb-2.5 flex-wrap">
@@ -261,36 +279,55 @@ export default async function Home() {
                             </div>
                           </div>
 
-                          {/* Compact Image (Roughly 40% of previous 400px height) */}
+                          {/* Compact Image (16:10 aspect ratio) */}
                           <Link
                             href={`/article/${heroMain.slug}`}
                             className="w-full sm:w-56 md:w-64 shrink-0 aspect-16/10 rounded-xs overflow-hidden bg-navy relative block border border-gray-100 group-hover:border-navy/40 transition-colors"
                             aria-label={heroTitle}
                           >
-                            {hasHeroImage ? (
-                              <Image
-                                src={heroMain.imageUrl!}
-                                alt={heroTitle}
-                                fill
-                                priority
-                                sizes="(max-width: 640px) 100vw, 260px"
-                                className="object-cover group-hover:scale-105 transition-transform duration-300"
-                                unoptimized={heroMain.imageUrl!.startsWith("/uploads/") || heroMain.imageUrl!.includes("blob.vercel-storage.com")}
-                              />
-                            ) : (
-                              <ArticleImagePlaceholder iconClassName="w-9 h-9 text-white/25" />
-                            )}
+                            <ArticleImage
+                              src={heroMain.imageUrl}
+                              alt={heroTitle}
+                              priority
+                              category={heroCategory}
+                              sizes="(max-width: 640px) 100vw, 260px"
+                              className="object-cover group-hover:scale-105 transition-transform duration-300"
+                              placeholderIconClassName="w-8 h-8"
+                            />
                           </Link>
                         </div>
                       </div>
                     </article>
                   );
                 })()}
+
+                {/* Latest Updates Grid: Fills the Left Column space beneath Featured Story */}
+                {latestNewsArticles.length > 0 && (
+                  <div className="bg-white rounded-xs border border-gray-200 p-4 sm:p-5 shadow-2xs">
+                    <div className="pb-2 mb-1 border-b-2 border-navy flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="w-1.5 h-4 bg-saffron rounded-xs"></span>
+                        <span className="font-sans font-bold uppercase tracking-wider text-xs text-navy notranslate" translate="no">
+                          {t("Latest Updates", isHi)}
+                        </span>
+                      </div>
+                      <span className="text-[10px] text-gray-400 font-sans font-medium uppercase tracking-wider notranslate" translate="no">
+                        {t("Fresh Wire", isHi)}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-0">
+                      {latestNewsArticles.map((article) => (
+                        <ArticleCard key={article.id} article={article} lang={lang} />
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
-              {/* Smaller Side Stories: Dense Vertical Feed */}
+              {/* Smaller Side Stories: Dense Vertical Feed with Sticky Positioning */}
               {heroSideArticles.length > 0 && (
-                <div className="lg:col-span-5 xl:col-span-4 flex flex-col bg-white rounded-xs border border-gray-200 p-4 sm:p-5 h-fit self-start shadow-2xs">
+                <div className="lg:col-span-5 xl:col-span-4 flex flex-col bg-white rounded-xs border border-gray-200 p-4 sm:p-5 h-fit self-start shadow-2xs lg:sticky lg:top-20">
                   <div className="pb-2 mb-1 border-b-2 border-navy flex items-center justify-between">
                     <span className="font-sans font-bold uppercase tracking-wider text-xs text-navy notranslate" translate="no">
                       {t("Top Stories", isHi)}
@@ -328,17 +365,6 @@ export default async function Home() {
               )}
             </div>
           </section>
-        ) : (
-          <section className="bg-white rounded-xs border border-gray-200 p-8 text-center my-6 shadow-2xs">
-            <div className="max-w-md mx-auto">
-              <h2 className="font-playfair text-xl font-bold text-navy mb-1.5">
-                Welcome to GovCorp News
-              </h2>
-              <p className="text-xs sm:text-sm text-gray-500 leading-relaxed">
-                India&apos;s PSU &amp; Corporate News Network. Live editorial stories, enterprise reports, and sector analyses are currently being prepared.
-              </p>
-            </div>
-          </section>
         )}
 
         {/* 3. Category Section Blocks (Dense 2-Column Newspaper List) */}
@@ -350,16 +376,17 @@ export default async function Home() {
                 <div className="flex items-center justify-between pb-2 border-b-2 border-navy mb-3">
                   <div className="flex items-center gap-2">
                     <span className="w-2 h-5 bg-saffron rounded-xs"></span>
-                    <h2 className="font-playfair text-xl sm:text-2xl font-bold text-navy tracking-tight">
-                      {section.title}
+                    <h2 className="font-playfair text-xl sm:text-2xl font-bold text-navy tracking-tight notranslate" translate="no">
+                      {t(section.title, isHi)}
                     </h2>
                   </div>
 
                   <Link
                     href={`/${section.slug}`}
-                    className="group flex items-center gap-1 text-xs font-semibold text-navy hover:text-saffron transition-colors"
+                    className="group flex items-center gap-1 text-xs font-semibold text-navy hover:text-saffron transition-colors notranslate"
+                    translate="no"
                   >
-                    <span>View Section</span>
+                    <span>{t("View Section", isHi)}</span>
                     <svg
                       className="w-3.5 h-3.5 transform group-hover:translate-x-0.5 transition-transform"
                       fill="none"
@@ -377,7 +404,7 @@ export default async function Home() {
                 </div>
 
                 {/* Dense 2-Column Grid of Text-Forward Cards */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-0 bg-white border border-gray-200 rounded-xs px-4 sm:px-5 py-1">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-0 bg-white border border-gray-200 rounded-xs px-4 sm:px-5 py-1 shadow-2xs">
                   {section.items.map((article) => (
                     <ArticleCard key={article.id} article={article} lang={lang} />
                   ))}

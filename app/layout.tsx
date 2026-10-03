@@ -78,8 +78,8 @@ export default async function RootLayout({
   const initialNavItems = await getNavbarCategories();
 
   return (
-    <html lang="en" className={`${inter.variable} ${playfair.variable}`}>
-      <body className="font-sans antialiased bg-background min-h-screen flex flex-col">
+    <html lang="en" className={`${inter.variable} ${playfair.variable}`} suppressHydrationWarning>
+      <body className="font-sans antialiased bg-background min-h-screen flex flex-col" suppressHydrationWarning>
         <Header initialNavItems={initialNavItems} />
         <div className="flex-1">{children}</div>
         <Footer />
