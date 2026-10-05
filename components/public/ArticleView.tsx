@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import ArticleCard, { getBadgeColor } from "@/components/public/ArticleCard";
 import ArticleImage from "@/components/public/ArticleImage";
+import ArticleContentRenderer from "@/components/public/ArticleContentRenderer";
 
 export interface ArticleData {
   id: string;
@@ -388,13 +389,10 @@ export default function ArticleView({
 
           {/* Article Body Content */}
           <div className="p-6 sm:p-10 lg:p-12">
-            {/* Render Rich Text HTML */}
-            <div
-              className={`prose prose-lg max-w-none font-sans text-gray-800 leading-relaxed space-y-4 ${
-                isHindiSection ? "notranslate" : ""
-              }`}
-              translate={isHindiSection ? "no" : undefined}
-              dangerouslySetInnerHTML={{ __html: displayContent }}
+            {/* Render Rich Text HTML with Social Embed Support */}
+            <ArticleContentRenderer
+              content={displayContent}
+              isHindi={isHindiSection}
             />
 
             {/* Bottom Tag & Navigation Strip */}

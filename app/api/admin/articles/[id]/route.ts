@@ -83,6 +83,7 @@ export async function PUT(req: Request, { params }: RouteParams) {
 
     // Sanitize rich text HTML
     const sanitizedHtml = sanitizeArticleContent(data.content);
+    const sanitizedHtmlHi = data.contentHi ? sanitizeArticleContent(data.contentHi) : null;
 
     // Resolve Tags
     const tagIds: string[] = [];
@@ -128,7 +129,7 @@ export async function PUT(req: Request, { params }: RouteParams) {
         summary: data.summary,
         summaryHi: data.summaryHi || null,
         content: sanitizedHtml,
-        contentHi: data.contentHi || null,
+        contentHi: sanitizedHtmlHi,
         imageUrl: data.imageUrl || null,
         status: data.status,
         publishedAt: publishedAt,

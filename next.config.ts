@@ -2,12 +2,12 @@ import type { NextConfig } from "next";
 
 const cspHeader = `
   default-src 'self';
-  script-src 'self' 'unsafe-inline' 'unsafe-eval' https://translate.google.com https://translate.googleapis.com https://translate-pa.googleapis.com;
-  style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://www.gstatic.com;
-  img-src 'self' data: blob: https: https://placehold.co https://images.unsplash.com https://*.unsplash.com https://www.google.com https://translate.google.com https://translate.googleapis.com https://www.gstatic.com https://*.vercel-storage.com https://*.blob.vercel-storage.com https://*.public.blob.vercel-storage.com https://wtcmngdkiorakwyh.public.blob.vercel-storage.com;
+  script-src 'self' 'unsafe-inline' 'unsafe-eval' https://translate.google.com https://translate.googleapis.com https://translate-pa.googleapis.com https://platform.twitter.com https://cdn.syndication.twimg.com https://www.instagram.com https://*.cdninstagram.com;
+  style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://www.gstatic.com https://platform.twitter.com;
+  img-src 'self' data: blob: https: https://placehold.co https://images.unsplash.com https://*.unsplash.com https://www.google.com https://translate.google.com https://translate.googleapis.com https://www.gstatic.com https://*.vercel-storage.com https://*.blob.vercel-storage.com https://*.public.blob.vercel-storage.com https://wtcmngdkiorakwyh.public.blob.vercel-storage.com https://*.twimg.com https://*.cdninstagram.com https://*.instagram.com https://*.licdn.com https://i.ytimg.com https://*.youtube.com;
   font-src 'self' data: https://fonts.gstatic.com;
-  connect-src 'self' https: https://translate.googleapis.com https://translate-pa.googleapis.com;
-  frame-src 'self' data: blob: https://translate.google.com https://translate.googleapis.com;
+  connect-src 'self' https: https://translate.googleapis.com https://translate-pa.googleapis.com https://syndication.twitter.com https://cdn.syndication.twimg.com https://*.cdninstagram.com https://graph.instagram.com https://www.linkedin.com;
+  frame-src 'self' data: blob: https://translate.google.com https://translate.googleapis.com https://www.youtube.com https://www.youtube-nocookie.com https://youtube.com https://www.instagram.com https://instagram.com https://platform.twitter.com https://twitter.com https://x.com https://www.linkedin.com https://linkedin.com;
   frame-ancestors 'none';
   form-action 'self';
   base-uri 'self';

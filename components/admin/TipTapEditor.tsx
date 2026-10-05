@@ -4,7 +4,9 @@ import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import LinkExtension from "@tiptap/extension-link";
 import ImageExtension from "@tiptap/extension-image";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import SocialEmbedExtension from "./SocialEmbedExtension";
+import { validateSocialUrl, SocialPlatform } from "@/lib/socialEmbed";
 
 interface TipTapEditorProps {
   value: string;
@@ -17,6 +19,12 @@ export default function TipTapEditor({
   onChange,
   placeholder = "Write full article content here...",
 }: TipTapEditorProps) {
+  // Social Embed Modal State
+  const [showEmbedModal, setShowEmbedModal] = useState(false);
+  const [embedUrl, setEmbedUrl] = useState("");
+  const [embedError, setEmbedError] = useState("");
+  const [detectedPlatform, setDetectedPlatform] = useState<SocialPlatform | null>(null);
+
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -36,6 +44,7 @@ export default function TipTapEditor({
           class: "rounded-lg max-w-full my-4 border border-gray-200",
         },
       }),
+      SocialEmbedExtension,
     ],
     content: value,
     editorProps: {
@@ -56,6 +65,58 @@ export default function TipTapEditor({
       editor.commands.setContent(value);
     }
   }, [value, editor]);
+
+  // Real-time URL platform detection
+  const handleUrlChange = (val: string) => {
+    setEmbedUrl(val);
+    setEmbedError("");
+    if (!val.trim()) {
+      setDetectedPlatform(null);
+      return;
+    }
+    const check = validateSocialUrl(val);
+    if (check.valid && check.info) {
+      setDetectedPlatform(check.info.platform);
+    } else {
+      setDetectedPlatform(null);
+    }
+  };
+
+  const handleOpenEmbedModal = () => {
+    setEmbedUrl("");
+    setEmbedError("");
+    setDetectedPlatform(null);
+    setShowEmbedModal(true);
+  };
+
+  const handleInsertEmbed = () => {
+    if (!editor) return;
+    const check = validateSocialUrl(embedUrl);
+    if (!check.valid || !check.info) {
+      setEmbedError(
+        check.error ||
+          "Invalid link. Please paste a valid URL from YouTube, X/Twitter, Instagram, or LinkedIn."
+      );
+      return;
+    }
+
+    editor
+      .chain()
+      .focus()
+      .insertContent({
+        type: "socialEmbed",
+        attrs: {
+          platform: check.info.platform,
+          url: check.info.url,
+        },
+      })
+      .run();
+
+    setShowEmbedModal(false);
+    setEmbedUrl("");
+    setEmbedError("");
+    setDetectedPlatform(null);
+  };
 
   if (!editor) {
     return (
@@ -86,7 +147,7 @@ export default function TipTapEditor({
   };
 
   return (
-    <div className="border border-gray-300 rounded-lg overflow-hidden bg-white shadow-2xs focus-within:ring-2 focus-within:ring-navy focus-within:border-navy transition-all font-sans">
+    <div className="relative border border-gray-300 rounded-lg overflow-hidden bg-white shadow-2xs focus-within:ring-2 focus-within:ring-navy focus-within:border-navy transition-all font-sans">
       {/* Toolbar */}
       <div className="bg-gray-50 border-b border-gray-200 p-2 flex flex-wrap items-center gap-1 text-xs">
         {/* Bold */}
@@ -223,6 +284,19 @@ export default function TipTapEditor({
           </svg>
         </button>
 
+        {/* Social Media Embed Button */}
+        <button
+          type="button"
+          onClick={handleOpenEmbedModal}
+          className="px-2 py-1 rounded text-gray-700 hover:bg-gray-200 transition-colors inline-flex items-center gap-1 font-semibold border border-gray-300 bg-white"
+          title="Embed Social Media (Instagram, YouTube, X/Twitter, LinkedIn)"
+        >
+          <svg className="w-3.5 h-3.5 text-saffron" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
+          </svg>
+          <span>Embed</span>
+        </button>
+
         <div className="h-4 w-px bg-gray-300 mx-1 ml-auto" />
 
         {/* Undo */}
@@ -230,7 +304,7 @@ export default function TipTapEditor({
           type="button"
           onClick={() => editor.chain().focus().undo().run()}
           disabled={!editor.can().undo()}
-          className="p-1.5 rounded text-gray-700 hover:bg-gray-200 disabled:opacity-30"
+          className="p-1.5 rounded text-gray-700 hover:bg-gray-200 disabled:opacity-30 cursor-pointer"
           title="Undo"
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -243,7 +317,7 @@ export default function TipTapEditor({
           type="button"
           onClick={() => editor.chain().focus().redo().run()}
           disabled={!editor.can().redo()}
-          className="p-1.5 rounded text-gray-700 hover:bg-gray-200 disabled:opacity-30"
+          className="p-1.5 rounded text-gray-700 hover:bg-gray-200 disabled:opacity-30 cursor-pointer"
           title="Redo"
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -251,6 +325,122 @@ export default function TipTapEditor({
           </svg>
         </button>
       </div>
+
+      {/* Social Media Embed Modal Dialog */}
+      {showEmbedModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 animate-in fade-in duration-150">
+          <div className="bg-white rounded-xl shadow-xl border border-gray-200 max-w-lg w-full p-5 space-y-4 font-sans">
+            <div className="flex items-center justify-between pb-2 border-b border-gray-200">
+              <div className="flex items-center gap-2">
+                <span className="p-1.5 rounded-md bg-navy text-saffron">
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
+                  </svg>
+                </span>
+                <h3 className="text-base font-bold text-navy">Embed Social Media</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowEmbedModal(false)}
+                className="text-gray-400 hover:text-gray-600 p-1 rounded-md"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">
+                Paste a link (Instagram, YouTube, X/Twitter, LinkedIn)
+              </label>
+              <input
+                type="url"
+                value={embedUrl}
+                onChange={(e) => handleUrlChange(e.target.value)}
+                placeholder="https://www.youtube.com/watch?v=... or https://x.com/..."
+                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-navy focus:border-navy outline-none"
+                autoFocus
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleInsertEmbed();
+                  } else if (e.key === "Escape") {
+                    setShowEmbedModal(false);
+                  }
+                }}
+              />
+            </div>
+
+            {/* Platform detection indicator pills */}
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-medium text-gray-500">Supported Platforms:</div>
+              <div className="flex flex-wrap gap-1.5 text-xs">
+                <span
+                  className={`px-2 py-0.5 rounded-full border transition-all ${
+                    detectedPlatform === "youtube"
+                      ? "bg-red-600 text-white border-red-600 font-bold shadow-xs scale-105"
+                      : "bg-gray-100 text-gray-600 border-gray-200"
+                  }`}
+                >
+                  YouTube
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-full border transition-all ${
+                    detectedPlatform === "twitter"
+                      ? "bg-black text-white border-black font-bold shadow-xs scale-105"
+                      : "bg-gray-100 text-gray-600 border-gray-200"
+                  }`}
+                >
+                  X (Twitter)
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-full border transition-all ${
+                    detectedPlatform === "instagram"
+                      ? "bg-gradient-to-r from-purple-600 via-pink-600 to-amber-500 text-white border-pink-600 font-bold shadow-xs scale-105"
+                      : "bg-gray-100 text-gray-600 border-gray-200"
+                  }`}
+                >
+                  Instagram
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-full border transition-all ${
+                    detectedPlatform === "linkedin"
+                      ? "bg-[#0A66C2] text-white border-[#0A66C2] font-bold shadow-xs scale-105"
+                      : "bg-gray-100 text-gray-600 border-gray-200"
+                  }`}
+                >
+                  LinkedIn
+                </span>
+              </div>
+            </div>
+
+            {/* Error Message */}
+            {embedError && (
+              <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 flex items-start gap-2">
+                <span className="text-red-500 mt-0.5">⚠️</span>
+                <span>{embedError}</span>
+              </div>
+            )}
+
+            {/* Modal Actions */}
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-200">
+              <button
+                type="button"
+                onClick={() => setShowEmbedModal(false)}
+                className="px-3.5 py-1.5 text-xs font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleInsertEmbed}
+                className="px-4 py-1.5 text-xs font-semibold text-white bg-navy hover:bg-navy/90 rounded-lg shadow-xs transition-colors cursor-pointer"
+              >
+                Insert Embed
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Editor Content Area */}
       <EditorContent editor={editor} />
