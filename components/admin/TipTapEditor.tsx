@@ -4,6 +4,8 @@ import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import LinkExtension from "@tiptap/extension-link";
 import ImageExtension from "@tiptap/extension-image";
+import TextAlign from "@tiptap/extension-text-align";
+import Underline from "@tiptap/extension-underline";
 import { useEffect, useState } from "react";
 import SocialEmbedExtension from "./SocialEmbedExtension";
 import { validateSocialUrl, SocialPlatform } from "@/lib/socialEmbed";
@@ -25,6 +27,12 @@ export default function TipTapEditor({
   const [embedError, setEmbedError] = useState("");
   const [detectedPlatform, setDetectedPlatform] = useState<SocialPlatform | null>(null);
 
+  // Link Popover State
+  const [showLinkPopover, setShowLinkPopover] = useState(false);
+  const [linkUrl, setLinkUrl] = useState("");
+  const [savedSelection, setSavedSelection] = useState<{ from: number; to: number } | null>(null);
+  const [isEditingExistingLink, setIsEditingExistingLink] = useState(false);
+
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -32,10 +40,20 @@ export default function TipTapEditor({
           levels: [2, 3, 4],
         },
       }),
+      Underline,
+      TextAlign.configure({
+        types: ["heading", "paragraph"],
+        alignments: ["left", "center", "right", "justify"],
+        defaultAlignment: "left",
+      }),
       LinkExtension.configure({
         openOnClick: false,
+        autolink: false,
+        linkOnPaste: false,
         HTMLAttributes: {
-          class: "text-saffron underline hover:text-navy transition-colors",
+          target: "_blank",
+          rel: "noopener noreferrer",
+          class: "text-saffron underline hover:text-[#d95b00] transition-colors",
         },
       }),
       ImageExtension.configure({
@@ -118,6 +136,110 @@ export default function TipTapEditor({
     setDetectedPlatform(null);
   };
 
+  // Link management handlers
+  const handleToggleLinkPopover = () => {
+    if (!editor) return;
+
+    if (showLinkPopover) {
+      setShowLinkPopover(false);
+      setSavedSelection(null);
+      return;
+    }
+
+    const { from, to } = editor.state.selection;
+    setSavedSelection({ from, to });
+
+    const isLinkActive = editor.isActive("link");
+    setIsEditingExistingLink(isLinkActive);
+
+    if (isLinkActive) {
+      const existingHref = editor.getAttributes("link").href || "";
+      setLinkUrl(existingHref);
+    } else {
+      setLinkUrl("");
+    }
+
+    setShowLinkPopover(true);
+  };
+
+  const handleApplyLink = () => {
+    if (!editor) return;
+
+    let urlToApply = linkUrl.trim();
+    if (!urlToApply) {
+      handleRemoveLink();
+      return;
+    }
+
+    // Auto-prefix https:// if no scheme or relative specified
+    if (
+      !/^https?:\/\//i.test(urlToApply) &&
+      !urlToApply.startsWith("/") &&
+      !urlToApply.startsWith("mailto:") &&
+      !urlToApply.startsWith("#")
+    ) {
+      urlToApply = `https://${urlToApply}`;
+    }
+
+    if (savedSelection) {
+      if (savedSelection.from === savedSelection.to && !isEditingExistingLink) {
+        editor
+          .chain()
+          .focus()
+          .setTextSelection(savedSelection)
+          .insertContent(`<a href="${urlToApply}" target="_blank" rel="noopener noreferrer">${urlToApply}</a>`)
+          .run();
+      } else {
+        editor
+          .chain()
+          .focus()
+          .setTextSelection(savedSelection)
+          .extendMarkRange("link")
+          .setLink({ href: urlToApply, target: "_blank", rel: "noopener noreferrer" })
+          .run();
+      }
+    } else {
+      editor
+        .chain()
+        .focus()
+        .extendMarkRange("link")
+        .setLink({ href: urlToApply, target: "_blank", rel: "noopener noreferrer" })
+        .run();
+    }
+
+    setShowLinkPopover(false);
+    setLinkUrl("");
+    setSavedSelection(null);
+  };
+
+  const handleRemoveLink = () => {
+    if (!editor) return;
+
+    if (savedSelection) {
+      editor
+        .chain()
+        .focus()
+        .setTextSelection(savedSelection)
+        .extendMarkRange("link")
+        .unsetLink()
+        .run();
+    } else {
+      editor.chain().focus().extendMarkRange("link").unsetLink().run();
+    }
+
+    setShowLinkPopover(false);
+    setLinkUrl("");
+    setSavedSelection(null);
+  };
+
+  const addImage = () => {
+    if (!editor) return;
+    const url = window.prompt("Enter image URL:");
+    if (url) {
+      editor.chain().focus().setImage({ src: url }).run();
+    }
+  };
+
   if (!editor) {
     return (
       <div className="border border-gray-300 rounded-lg p-6 text-center text-sm text-gray-400">
@@ -125,26 +247,6 @@ export default function TipTapEditor({
       </div>
     );
   }
-
-  const setLink = () => {
-    const previousUrl = editor.getAttributes("link").href;
-    const url = window.prompt("Enter link URL:", previousUrl);
-
-    if (url === null) return;
-    if (url === "") {
-      editor.chain().focus().extendMarkRange("link").unsetLink().run();
-      return;
-    }
-
-    editor.chain().focus().extendMarkRange("link").setLink({ href: url }).run();
-  };
-
-  const addImage = () => {
-    const url = window.prompt("Enter image URL:");
-    if (url) {
-      editor.chain().focus().setImage({ src: url }).run();
-    }
-  };
 
   return (
     <div className="relative border border-gray-300 rounded-lg overflow-hidden bg-white shadow-2xs focus-within:ring-2 focus-within:ring-navy focus-within:border-navy transition-all font-sans">
@@ -157,7 +259,7 @@ export default function TipTapEditor({
           className={`p-1.5 rounded hover:bg-gray-200 transition-colors font-bold ${
             editor.isActive("bold") ? "bg-navy text-white hover:bg-navy" : "text-gray-700"
           }`}
-          title="Bold"
+          title="Bold (Ctrl+B)"
         >
           B
         </button>
@@ -169,9 +271,21 @@ export default function TipTapEditor({
           className={`p-1.5 rounded hover:bg-gray-200 transition-colors italic ${
             editor.isActive("italic") ? "bg-navy text-white hover:bg-navy" : "text-gray-700"
           }`}
-          title="Italic"
+          title="Italic (Ctrl+I)"
         >
           I
+        </button>
+
+        {/* Underline */}
+        <button
+          type="button"
+          onClick={() => editor.chain().focus().toggleUnderline().run()}
+          className={`p-1.5 rounded hover:bg-gray-200 transition-colors underline font-semibold ${
+            editor.isActive("underline") ? "bg-navy text-white hover:bg-navy" : "text-gray-700"
+          }`}
+          title="Underline (Ctrl+U)"
+        >
+          U
         </button>
 
         {/* Strike */}
@@ -210,6 +324,77 @@ export default function TipTapEditor({
           title="Heading 3"
         >
           H3
+        </button>
+
+        {/* H4 */}
+        <button
+          type="button"
+          onClick={() => editor.chain().focus().toggleHeading({ level: 4 }).run()}
+          className={`px-2 py-1 rounded hover:bg-gray-200 transition-colors font-semibold ${
+            editor.isActive("heading", { level: 4 }) ? "bg-navy text-white hover:bg-navy" : "text-gray-700"
+          }`}
+          title="Heading 4"
+        >
+          H4
+        </button>
+
+        <div className="h-4 w-px bg-gray-300 mx-1" />
+
+        {/* Alignment Buttons */}
+        {/* Align Left */}
+        <button
+          type="button"
+          onClick={() => editor.chain().focus().setTextAlign("left").run()}
+          className={`p-1.5 rounded hover:bg-gray-200 transition-colors ${
+            editor.isActive({ textAlign: "left" }) ? "bg-navy text-white hover:bg-navy" : "text-gray-700"
+          }`}
+          title="Align Left"
+        >
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h10M4 18h14" />
+          </svg>
+        </button>
+
+        {/* Align Center */}
+        <button
+          type="button"
+          onClick={() => editor.chain().focus().setTextAlign("center").run()}
+          className={`p-1.5 rounded hover:bg-gray-200 transition-colors ${
+            editor.isActive({ textAlign: "center" }) ? "bg-navy text-white hover:bg-navy" : "text-gray-700"
+          }`}
+          title="Align Center"
+        >
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M7 12h10M5 18h14" />
+          </svg>
+        </button>
+
+        {/* Align Right */}
+        <button
+          type="button"
+          onClick={() => editor.chain().focus().setTextAlign("right").run()}
+          className={`p-1.5 rounded hover:bg-gray-200 transition-colors ${
+            editor.isActive({ textAlign: "right" }) ? "bg-navy text-white hover:bg-navy" : "text-gray-700"
+          }`}
+          title="Align Right"
+        >
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M10 12h10M6 18h14" />
+          </svg>
+        </button>
+
+        {/* Justify */}
+        <button
+          type="button"
+          onClick={() => editor.chain().focus().setTextAlign("justify").run()}
+          className={`p-1.5 rounded hover:bg-gray-200 transition-colors ${
+            editor.isActive({ textAlign: "justify" }) ? "bg-navy text-white hover:bg-navy" : "text-gray-700"
+          }`}
+          title="Justify"
+        >
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
         </button>
 
         <div className="h-4 w-px bg-gray-300 mx-1" />
@@ -258,14 +443,14 @@ export default function TipTapEditor({
 
         <div className="h-4 w-px bg-gray-300 mx-1" />
 
-        {/* Link */}
+        {/* Link Button */}
         <button
           type="button"
-          onClick={setLink}
+          onClick={handleToggleLinkPopover}
           className={`p-1.5 rounded hover:bg-gray-200 transition-colors ${
             editor.isActive("link") ? "bg-navy text-white hover:bg-navy" : "text-gray-700"
           }`}
-          title="Add Link"
+          title={editor.isActive("link") ? "Edit or Remove Link" : "Insert Link"}
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
@@ -325,6 +510,66 @@ export default function TipTapEditor({
           </svg>
         </button>
       </div>
+
+      {/* Inline Link Popover */}
+      {showLinkPopover && (
+        <div className="bg-amber-50/70 border-b border-amber-200 px-3 py-2 flex flex-wrap items-center gap-2 text-xs shadow-2xs">
+          <div className="flex items-center gap-1 font-semibold text-navy">
+            <svg className="w-3.5 h-3.5 text-saffron" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+            </svg>
+            <span>{isEditingExistingLink ? "Edit Link:" : "Insert Link:"}</span>
+          </div>
+
+          <input
+            type="url"
+            value={linkUrl}
+            onChange={(e) => setLinkUrl(e.target.value)}
+            placeholder="https://example.com"
+            autoFocus
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                handleApplyLink();
+              } else if (e.key === "Escape") {
+                setShowLinkPopover(false);
+                setSavedSelection(null);
+              }
+            }}
+            className="flex-1 min-w-[200px] px-2.5 py-1 text-xs bg-white border border-gray-300 rounded focus:ring-1 focus:ring-navy focus:border-navy outline-none"
+          />
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={handleApplyLink}
+              className="px-3 py-1 bg-navy text-white hover:bg-navy/90 font-medium rounded transition-colors cursor-pointer"
+            >
+              Apply
+            </button>
+            {isEditingExistingLink && (
+              <button
+                type="button"
+                onClick={handleRemoveLink}
+                className="px-2.5 py-1 bg-white border border-red-300 text-red-600 hover:bg-red-50 font-medium rounded transition-colors cursor-pointer"
+                title="Remove link"
+              >
+                Remove
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setShowLinkPopover(false);
+                setSavedSelection(null);
+              }}
+              className="px-2 py-1 text-gray-500 hover:text-gray-700 rounded transition-colors cursor-pointer"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Social Media Embed Modal Dialog */}
       {showEmbedModal && (

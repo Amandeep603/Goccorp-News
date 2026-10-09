@@ -49,6 +49,7 @@ export function sanitizeArticleContent(rawHtml: string): string {
       "strong",
       "em",
       "strike",
+      "u",
       "code",
       "hr",
       "br",
@@ -66,17 +67,20 @@ export function sanitizeArticleContent(rawHtml: string): string {
       "iframe",
     ],
     allowedAttributes: {
-      a: ["href", "name", "target", "rel", "title"],
+      a: ["href", "name", "target", "rel", "title", "class"],
       img: ["src", "srcset", "alt", "title", "width", "height", "loading", "class"],
-      span: ["class"],
-      p: ["class"],
-      div: ["class", "data-social-embed", "data-platform", "data-url"],
-      h1: ["class"],
-      h2: ["class"],
-      h3: ["class"],
-      h4: ["class"],
+      span: ["class", "style"],
+      p: ["class", "style"],
+      div: ["class", "data-social-embed", "data-platform", "data-url", "style"],
+      h1: ["class", "style"],
+      h2: ["class", "style"],
+      h3: ["class", "style"],
+      h4: ["class", "style"],
+      h5: ["class", "style"],
+      h6: ["class", "style"],
       blockquote: [
         "class",
+        "style",
         "data-instgrm-permalink",
         "data-instgrm-version",
         "data-dnt",
@@ -97,6 +101,11 @@ export function sanitizeArticleContent(rawHtml: string): string {
         "scrolling",
         "allowtransparency",
       ],
+    },
+    allowedStyles: {
+      "*": {
+        "text-align": [/^left$/, /^right$/, /^center$/, /^justify$/],
+      },
     },
     allowedIframeHostnames: [
       "www.youtube.com",
@@ -119,6 +128,7 @@ export function sanitizeArticleContent(rawHtml: string): string {
     },
     transformTags: {
       a: sanitizeHtml.simpleTransform("a", {
+        target: "_blank",
         rel: "noopener noreferrer",
       }),
     },

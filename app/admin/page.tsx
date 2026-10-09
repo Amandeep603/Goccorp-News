@@ -1,6 +1,6 @@
 import { getServerSession } from "next-auth/next";
 import Link from "next/link";
-import { authOptions } from "@/app/api/auth/[...nextauth]/route";
+import { authOptions } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import PasswordChangePrompt from "@/components/admin/PasswordChangePrompt";
 
