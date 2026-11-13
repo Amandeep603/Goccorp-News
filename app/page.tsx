@@ -13,7 +13,7 @@ import {
 } from "@/lib/seo";
 import { t } from "@/lib/i18n";
 
-export const revalidate = 60;
+export const revalidate = 300;
 
 export const metadata: Metadata = {
   title: {
@@ -51,77 +51,7 @@ export default async function Home() {
   const isHi = false;
   const lang = "en";
 
-  // 1. Fetch Ticker Articles (3-4 most recent published titles)
-  const tickerArticles = await prisma.article.findMany({
-    where: { status: "published" },
-    select: { id: true, title: true, titleHi: true, slug: true },
-    orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
-    take: 4,
-  });
-
-  // 2. Fetch Hero Article (featured first, fallback to most recent)
-  let heroMain = await prisma.article.findFirst({
-    where: { status: "published", isFeatured: true },
-    include: { category: true, author: true, company: true },
-    orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
-  });
-
-  if (!heroMain) {
-    heroMain = await prisma.article.findFirst({
-      where: { status: "published" },
-      include: { category: true, author: true, company: true },
-      orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
-    });
-  }
-
-  // 3. Fetch Side Hero Articles (Top Stories side panel)
-  let heroSideArticles: NonNullable<typeof heroMain>[] = [];
-  if (heroMain) {
-    const topStories = await prisma.article.findMany({
-      where: {
-        status: "published",
-        isTopStory: true,
-        id: { not: heroMain.id },
-      },
-      include: { category: true, author: true, company: true },
-      orderBy: [{ topStoryOrder: "asc" }, { publishedAt: "desc" }, { createdAt: "desc" }],
-      take: 5,
-    });
-
-    heroSideArticles = [...topStories];
-
-    // If fewer than 2 top stories are explicitly selected, top up with latest published articles
-    if (heroSideArticles.length < 2) {
-      const existingIds = [heroMain.id, ...heroSideArticles.map((a) => a.id)];
-      const fallbackArticles = await prisma.article.findMany({
-        where: {
-          status: "published",
-          id: { notIn: existingIds },
-        },
-        include: { category: true, author: true, company: true },
-        orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
-        take: 2 - heroSideArticles.length,
-      });
-      heroSideArticles = [...heroSideArticles, ...fallbackArticles];
-    }
-  }
-
-  // 4. Fetch Latest News Articles for Left Column below Featured Story
-  let latestNewsArticles: NonNullable<typeof heroMain>[] = [];
-  if (heroMain) {
-    const excludedIds = [heroMain.id, ...heroSideArticles.map((a) => a.id)];
-    latestNewsArticles = await prisma.article.findMany({
-      where: {
-        status: "published",
-        id: { notIn: excludedIds },
-      },
-      include: { category: true, author: true, company: true },
-      orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
-      take: 4,
-    });
-  }
-
-  // 5. Fetch Category Section Blocks (Sectors, Government & Policy, States News, Companies, Market)
+  // Target sections for category section blocks
   const targetSections: { title: string; slug: string; excludeSubSlug?: string }[] = [
     { title: "Sectors", slug: "sectors" },
     { title: "Government & Policy", slug: "government", excludeSubSlug: "states" },
@@ -130,41 +60,121 @@ export default async function Home() {
     { title: "Market", slug: "market" },
   ];
 
-  const sectionsWithArticles = await Promise.all(
-    targetSections.map(async (sec) => {
-      const category = await prisma.category.findUnique({
-        where: { slug: sec.slug },
-        include: { children: true },
-      });
+  // Fetch independent queries in parallel via Promise.all
+  const [
+    tickerArticles,
+    { heroMain, heroSideArticles, latestNewsArticles },
+    sectionsWithArticles,
+  ] = await Promise.all([
+    // 1. Fetch Ticker Articles (3-4 most recent published titles)
+    prisma.article.findMany({
+      where: { status: "published" },
+      select: { id: true, title: true, titleHi: true, slug: true },
+      orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
+      take: 4,
+    }),
 
-      if (!category) {
-        return { title: sec.title, slug: sec.slug, items: [] };
-      }
-
-      // Include parent category ID and child subcategory IDs (excluding any specifically excluded child)
-      const childCategories = sec.excludeSubSlug
-        ? category.children.filter((c) => c.slug !== sec.excludeSubSlug)
-        : category.children;
-
-      const categoryIds = [category.id, ...childCategories.map((c) => c.id)];
-
-      const items = await prisma.article.findMany({
-        where: {
-          status: "published",
-          categoryId: { in: categoryIds },
-        },
+    // 2. Fetch Hero Article, Side Stories, and Latest News pipeline
+    (async () => {
+      let heroMain = await prisma.article.findFirst({
+        where: { status: "published", isFeatured: true },
         include: { category: true, author: true, company: true },
         orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
-        take: 4,
       });
 
-      return {
-        title: sec.title,
-        slug: sec.slug,
-        items,
-      };
-    })
-  );
+      if (!heroMain) {
+        heroMain = await prisma.article.findFirst({
+          where: { status: "published" },
+          include: { category: true, author: true, company: true },
+          orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
+        });
+      }
+
+      let heroSideArticles: NonNullable<typeof heroMain>[] = [];
+      if (heroMain) {
+        const topStories = await prisma.article.findMany({
+          where: {
+            status: "published",
+            isTopStory: true,
+            id: { not: heroMain.id },
+          },
+          include: { category: true, author: true, company: true },
+          orderBy: [{ topStoryOrder: "asc" }, { publishedAt: "desc" }, { createdAt: "desc" }],
+          take: 5,
+        });
+
+        heroSideArticles = [...topStories];
+
+        // If fewer than 2 top stories are explicitly selected, top up with latest published articles
+        if (heroSideArticles.length < 2) {
+          const existingIds = [heroMain.id, ...heroSideArticles.map((a) => a.id)];
+          const fallbackArticles = await prisma.article.findMany({
+            where: {
+              status: "published",
+              id: { notIn: existingIds },
+            },
+            include: { category: true, author: true, company: true },
+            orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
+            take: 2 - heroSideArticles.length,
+          });
+          heroSideArticles = [...heroSideArticles, ...fallbackArticles];
+        }
+      }
+
+      let latestNewsArticles: NonNullable<typeof heroMain>[] = [];
+      if (heroMain) {
+        const excludedIds = [heroMain.id, ...heroSideArticles.map((a) => a.id)];
+        latestNewsArticles = await prisma.article.findMany({
+          where: {
+            status: "published",
+            id: { notIn: excludedIds },
+          },
+          include: { category: true, author: true, company: true },
+          orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
+          take: 4,
+        });
+      }
+
+      return { heroMain, heroSideArticles, latestNewsArticles };
+    })(),
+
+    // 3. Fetch Category Section Blocks (Sectors, Government & Policy, States News, Companies, Market)
+    Promise.all(
+      targetSections.map(async (sec) => {
+        const category = await prisma.category.findUnique({
+          where: { slug: sec.slug },
+          include: { children: true },
+        });
+
+        if (!category) {
+          return { title: sec.title, slug: sec.slug, items: [] };
+        }
+
+        // Include parent category ID and child subcategory IDs (excluding any specifically excluded child)
+        const childCategories = sec.excludeSubSlug
+          ? category.children.filter((c) => c.slug !== sec.excludeSubSlug)
+          : category.children;
+
+        const categoryIds = [category.id, ...childCategories.map((c) => c.id)];
+
+        const items = await prisma.article.findMany({
+          where: {
+            status: "published",
+            categoryId: { in: categoryIds },
+          },
+          include: { category: true, author: true, company: true },
+          orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
+          take: 4,
+        });
+
+        return {
+          title: sec.title,
+          slug: sec.slug,
+          items,
+        };
+      })
+    ),
+  ]);
 
   // Filter out any sections that have 0 real articles
   const activeSections = sectionsWithArticles.filter((s) => s.items.length > 0);

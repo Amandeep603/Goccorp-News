@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import path from "path";
 import crypto from "crypto";
-import { put } from "@vercel/blob";
 import { validateAdminSession } from "@/lib/auth";
+import { uploadBufferToCloudinary, isCloudinaryConfigured } from "@/lib/cloudinary";
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
 const ALLOWED_MIME_TYPES = [
@@ -18,6 +18,13 @@ export async function POST(req: Request) {
   try {
     const { authorized, errorResponse } = await validateAdminSession();
     if (!authorized) return errorResponse!;
+
+    if (!isCloudinaryConfigured()) {
+      return NextResponse.json(
+        { error: "Cloudinary is not configured. Please set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET." },
+        { status: 500 }
+      );
+    }
 
     const formData = await req.formData();
     const file = formData.get("file") as File | null;
@@ -48,7 +55,8 @@ export async function POST(req: Request) {
     const allowedExts = [".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"];
     const ext = allowedExts.includes(originalExt) ? originalExt : ".jpg";
 
-    const uniqueName = `${crypto.randomUUID()}${ext}`;
+    const uniqueId = crypto.randomUUID();
+    const uniqueName = `${uniqueId}${ext}`;
 
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
@@ -71,33 +79,18 @@ export async function POST(req: Request) {
       );
     }
 
-    // Upload directly to Vercel Blob cloud storage
-    const blob = await put(`uploads/${uniqueName}`, buffer, {
-      access: "public",
-      contentType: file.type,
-    });
+    // Upload to Cloudinary
+    const uploadResult = await uploadBufferToCloudinary(buffer, uniqueId);
 
     return NextResponse.json({
       success: true,
-      url: blob.url,
+      url: uploadResult.secure_url,
       filename: uniqueName,
     });
   } catch (error: any) {
     console.error("Upload handler error:", error);
-    if (error?.message?.includes("Cannot use public access on a private store")) {
-      return NextResponse.json(
-        { error: "The configured Vercel Blob store is set to 'Private'. Public website images require a 'Public' Blob store so visitors can view them. Please create a Public store in Vercel." },
-        { status: 500 }
-      );
-    }
-    if (error?.message?.includes("No token found") || error?.name === "VercelBlobError") {
-      return NextResponse.json(
-        { error: "Vercel Blob storage token (BLOB_READ_WRITE_TOKEN) is not configured. Please set the BLOB_READ_WRITE_TOKEN environment variable." },
-        { status: 500 }
-      );
-    }
     return NextResponse.json(
-      { error: "Something went wrong while uploading the file." },
+      { error: error?.message || "Something went wrong while uploading the file." },
       { status: 500 }
     );
   }

@@ -5,7 +5,7 @@ import ArticleCard from "@/components/public/ArticleCard";
 import { t } from "@/lib/i18n";
 import { SITE_NAME, DEFAULT_OG_IMAGE } from "@/lib/seo";
 
-export const revalidate = 60;
+export const revalidate = 300;
 
 interface TopStoriesPageProps {
   searchParams: Promise<{ page?: string }>;
