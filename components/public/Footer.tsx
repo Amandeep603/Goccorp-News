@@ -5,6 +5,7 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { Mail, ExternalLink } from "lucide-react";
 import { OFFICIAL_EMAIL, OFFICIAL_LINKEDIN_URL } from "@/lib/seo";
+import { OPEN_COOKIE_PREFERENCES_EVENT } from "@/lib/analytics";
 
 const COMPANY_LINKS = [
   { label: "About Us", href: "/about-us" },
@@ -149,9 +150,16 @@ export default function Footer() {
             </span>
             . All rights reserved.
           </p>
-          <p className="text-slate-300/90">
-            Covering developments across India&apos;s public and corporate sectors.
-          </p>
+          <div className="flex flex-wrap items-center justify-center sm:justify-end gap-x-4 gap-y-1 text-slate-300/90">
+            <p>Covering developments across India&apos;s public and corporate sectors.</p>
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new Event(OPEN_COOKIE_PREFERENCES_EVENT))}
+              className="underline decoration-white/30 underline-offset-4 hover:text-white hover:decoration-saffron transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-saffron rounded-xs"
+            >
+              Cookie Preferences
+            </button>
+          </div>
         </div>
       </div>
     </footer>

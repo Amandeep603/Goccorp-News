@@ -72,13 +72,13 @@ export default function PrivacyPolicyPage() {
     path: "/privacy-policy",
     name: PAGE_TITLE,
     description: PAGE_DESCRIPTION,
-    dateModified: "2026-11-25",
+    dateModified: "2026-12-03",
   });
 
   return (
     <LegalPageLayout
       title="Privacy Policy"
-      lastUpdated="25 November 2026"
+      lastUpdated="3 December 2026"
       breadcrumbLabel="Privacy Policy"
       tocItems={TOC_ITEMS}
       jsonLd={jsonLd}
@@ -163,20 +163,33 @@ export default function PrivacyPolicyPage() {
         </h2>
         <div className="space-y-3">
           <p>
-            GovCorp News may use cookies and similar technologies to improve website functionality and understand how visitors interact with our content.
+            GovCorp News uses essential browser storage and optional analytics cookies to support core website functionality, security and aggregated readership measurement.
           </p>
-          <p>Cookies may be used to:</p>
+          <p>We categorise cookies and browser storage as follows:</p>
           <ul className={listClass}>
-            <li>Remember user preferences.</li>
-            <li>Understand website traffic and visitor behaviour.</li>
-            <li>Improve website performance.</li>
-            <li>Support advertising and content measurement.</li>
+            <li>
+              <strong>Essential Storage &amp; Security Cookies:</strong> Necessary for core site functionality, authentication sessions on administrative routes, language preferences (such as Hindi translation when selected) and recording your cookie consent preference.
+            </li>
+            <li>
+              <strong>Google Analytics 4 (Consent-Based Analytics):</strong> Public pages use Google Analytics 4 (Measurement ID <code className="text-xs font-mono bg-slate-100 px-1 py-0.5 rounded-xs">G-ZY1TQ4CJX1</code>) with Google Consent Mode v2 enabled. Non-essential analytics tracking and cookies are denied by default and are activated only after you click <strong>Accept Analytics</strong> in our privacy banner. When enabled, GA4 helps us understand aggregated page views, article engagement, session trends, device types and referral traffic sources.
+            </li>
+            <li>
+              <strong>Advertising Cookies (Currently Disabled):</strong> Advertising storage, Google signals and ad personalisation signals remain denied and disabled until an advertising service is formally approved and integrated.
+            </li>
           </ul>
           <p>
-            You can manage or disable cookies through your browser settings. Disabling certain cookies may affect some website features.
+            <strong>No Personal Contact Data in Analytics:</strong> Details submitted through our Contact Us form — including your name, email address, phone number, organisation and enquiry message — as well as administrative dashboard routes are excluded from and never transmitted to Google Analytics.
           </p>
           <p>
-            Third-party services integrated into our website may also use their own cookies and tracking technologies, subject to their respective privacy policies.
+            You can grant, reject or withdraw your analytics consent at any time via the <strong>Cookie Preferences</strong> link in the website footer, or manage and block cookies through your browser settings. For more details on how Google processes analytics data, visit:{" "}
+            <a
+              href="https://policies.google.com/technologies/partner-sites"
+              target="_blank"
+              rel="noopener noreferrer"
+              className={linkClass}
+            >
+              https://policies.google.com/technologies/partner-sites
+            </a>
           </p>
         </div>
       </section>
@@ -188,7 +201,7 @@ export default function PrivacyPolicyPage() {
         </h2>
         <div className="space-y-3">
           <p>
-            GovCorp News may display advertisements through third-party advertising providers, including Google AdSense, where applicable.
+            GovCorp News does not currently serve third-party programmatic advertisements, and advertising consent signals remain disabled by default. Where third-party advertising providers such as Google AdSense are integrated in the future, this policy and consent controls will apply accordingly.
           </p>
           <p>
             Third-party advertising providers, including Google, may use cookies, web beacons, IP addresses or similar technologies to serve advertisements based on users&apos; previous visits to this website or other websites.
@@ -264,8 +277,8 @@ export default function PrivacyPolicyPage() {
           </p>
           <ul className={listClass}>
             <li>Website hosting and technical service providers.</li>
-            <li>Analytics and website performance service providers.</li>
-            <li>Advertising partners and advertising networks.</li>
+            <li>Aggregated analytics providers (such as Google Analytics 4, only where analytics consent has been granted, without sharing personal contact form submissions).</li>
+            <li>Future advertising partners, where applicable and subject to consent controls.</li>
             <li>Security and maintenance service providers.</li>
           </ul>
           <p>
