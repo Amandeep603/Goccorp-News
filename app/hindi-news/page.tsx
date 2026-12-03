@@ -2,9 +2,15 @@ import Link from "next/link";
 import { Metadata } from "next";
 import prisma from "@/lib/prisma";
 import ArticleCard from "@/components/public/ArticleCard";
-import { SITE_NAME, DEFAULT_OG_IMAGE } from "@/lib/seo";
+import {
+  SITE_NAME,
+  DEFAULT_OG_IMAGE,
+  getBaseUrl,
+  getOrganizationNode,
+  buildBreadcrumbList,
+} from "@/lib/seo";
 
-export const revalidate = 60;
+export const revalidate = 300;
 
 interface HindiNewsPageProps {
   searchParams: Promise<{ page?: string }>;
@@ -12,21 +18,29 @@ interface HindiNewsPageProps {
 
 const ITEMS_PER_PAGE = 10;
 
-export async function generateMetadata(): Promise<Metadata> {
-  const title = "हिन्दी न्यूज़ (Hindi News)";
+export async function generateMetadata({
+  searchParams,
+}: HindiNewsPageProps): Promise<Metadata> {
+  const { page } = await searchParams;
+  const pageNum = Math.max(1, parseInt(page || "1", 10) || 1);
+  const title =
+    pageNum > 1
+      ? `हिन्दी न्यूज़ (Hindi News) — Page ${pageNum}`
+      : "हिन्दी न्यूज़ (Hindi News)";
   const description =
     "सार्वजनिक क्षेत्र उपक्रम (PSUs), शासन, अर्थव्यवस्था एवं उद्योग जगत के नवीनतम प्रामाणिक समाचार एवं विशेष विश्लेषण हिन्दी में।";
+  const canonicalUrl = pageNum > 1 ? `/hindi-news?page=${pageNum}` : "/hindi-news";
 
   return {
     title,
     description,
     alternates: {
-      canonical: "/hindi-news",
+      canonical: canonicalUrl,
     },
     openGraph: {
-      title,
+      title: `${title} | ${SITE_NAME}`,
       description,
-      url: "/hindi-news",
+      url: canonicalUrl,
       siteName: SITE_NAME,
       locale: "hi_IN",
       images: [
@@ -34,14 +48,14 @@ export async function generateMetadata(): Promise<Metadata> {
           url: DEFAULT_OG_IMAGE,
           width: 1200,
           height: 630,
-          alt: title,
+          alt: `${title} | ${SITE_NAME}`,
         },
       ],
       type: "website",
     },
     twitter: {
       card: "summary_large_image",
-      title,
+      title: `${title} | ${SITE_NAME}`,
       description,
       images: [DEFAULT_OG_IMAGE],
     },
@@ -102,9 +116,36 @@ export default async function HindiNewsPage({ searchParams }: HindiNewsPageProps
   ]);
 
   const totalPages = Math.ceil(totalCount / ITEMS_PER_PAGE) || 1;
+  const baseUrl = getBaseUrl();
+  const pageUrl = `${baseUrl}/hindi-news`;
+  const hindiJsonLd = {
+    "@context": "https://schema.org",
+    "@graph": [
+      getOrganizationNode(baseUrl),
+      {
+        "@type": "CollectionPage",
+        "@id": `${pageUrl}#webpage`,
+        url: pageUrl,
+        name: `हिन्दी न्यूज़ (Hindi News) | ${SITE_NAME}`,
+        description:
+          "सार्वजनिक क्षेत्र उपक्रम (PSUs), शासन, अर्थव्यवस्था एवं उद्योग जगत के नवीनतम प्रामाणिक समाचार एवं विशेष विश्लेषण हिन्दी में।",
+        isPartOf: { "@id": `${baseUrl}/#website` },
+        publisher: { "@id": `${baseUrl}/#organization` },
+        inLanguage: "hi-IN",
+      },
+      buildBreadcrumbList(baseUrl, pageUrl, [
+        { name: "Home", path: "/" },
+        { name: "हिन्दी न्यूज़", path: "/hindi-news" },
+      ]),
+    ],
+  };
 
   return (
     <div className="min-h-screen bg-background pb-16 font-sans">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(hindiJsonLd) }}
+      />
       {/* Breadcrumb Strip */}
       <div className="bg-white border-b border-gray-200 shadow-2xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3">

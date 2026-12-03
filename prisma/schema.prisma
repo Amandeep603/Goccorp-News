@@ -80,3 +80,86 @@ model Article {
   isTopStory    Boolean   @default(false)
   topStoryOrder Int       @default(0)
 }
+
+enum ContactEnquiryType {
+  NEWS_TIP
+  PRESS_RELEASE
+  MEDIA_COMMUNICATIONS
+  ADVERTISING_PARTNERSHIPS
+  FEEDBACK_SUGGESTIONS
+  ARTICLE_CORRECTION
+  COPYRIGHT_PERMISSIONS
+  GENERAL_ENQUIRY
+  OTHER
+}
+
+enum ContactEnquiryStatus {
+  NEW
+  IN_PROGRESS
+  RESOLVED
+  SPAM
+}
+
+enum EmailDeliveryStatus {
+  PENDING
+  QUEUED
+  ACCEPTED_BY_PROVIDER
+  FAILED
+  NOT_CONFIGURED
+}
+
+model ContactEnquiry {
+  id                         String               @id @default(auto()) @map("_id") @db.ObjectId
+  referenceId                String               @unique
+  fullName                   String
+  email                      String
+  phone                      String?
+  organisation               String?
+  enquiryType                ContactEnquiryType
+  subject                    String
+  message                    String
+  privacyAcceptedAt          DateTime
+  status                     ContactEnquiryStatus @default(NEW)
+  adminNotes                 String?
+  adminEmailStatus           EmailDeliveryStatus  @default(PENDING)
+  adminEmailError            String?
+  adminEmailProviderId       String?
+  adminEmailAttemptCount     Int                  @default(0)
+  adminEmailLastAttemptAt    DateTime?
+  adminEmailSentAt           DateTime?
+  adminEmailLockUntil        DateTime?
+  visitorEmailStatus         EmailDeliveryStatus  @default(PENDING)
+  visitorEmailError          String?
+  visitorEmailProviderId     String?
+  visitorEmailAttemptCount   Int                  @default(0)
+  visitorEmailLastAttemptAt  DateTime?
+  visitorEmailSentAt         DateTime?
+  visitorEmailLockUntil      DateTime?
+  ipHash                     String?
+  submissionHash             String?
+  createdAt                  DateTime             @default(now())
+  updatedAt                  DateTime             @updatedAt
+  resolvedAt                 DateTime?
+
+  @@index([status, createdAt])
+  @@index([enquiryType, createdAt])
+  @@index([email, createdAt])
+  @@index([ipHash, createdAt])
+  @@index([submissionHash, createdAt])
+  @@index([adminEmailStatus, createdAt])
+  @@index([visitorEmailStatus, createdAt])
+  @@index([createdAt])
+}
+
+model EmailDispatchQuotaLog {
+  id         String    @id @default(auto()) @map("_id") @db.ObjectId
+  enquiryId  String?   @db.ObjectId
+  recipient  String
+  provider   String
+  status     String
+  createdAt  DateTime  @default(now())
+  acceptedAt DateTime?
+
+  @@index([status, createdAt])
+  @@index([createdAt])
+}

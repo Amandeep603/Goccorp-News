@@ -2,11 +2,18 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Metadata } from "next";
-import { cookies } from "next/headers";
 import prisma from "@/lib/prisma";
 import ArticleCard from "@/components/public/ArticleCard";
+import {
+  getBaseUrl,
+  getAbsoluteUrl,
+  SITE_NAME,
+  DEFAULT_OG_IMAGE,
+  getOrganizationNode,
+  buildBreadcrumbList,
+} from "@/lib/seo";
 
-export const revalidate = 60;
+export const revalidate = 300;
 
 interface AuthorPageProps {
   params: Promise<{ slug: string }>;
@@ -17,26 +24,33 @@ const ITEMS_PER_PAGE = 8;
 
 export async function generateMetadata({
   params,
+  searchParams,
 }: AuthorPageProps): Promise<Metadata> {
   const { slug: rawSlug } = await params;
+  const { page: rawPage } = await searchParams;
   const slug = decodeURIComponent(rawSlug).toLowerCase().trim();
+  const pageNum = Math.max(1, parseInt(rawPage || "1", 10) || 1);
 
   const author = await prisma.author.findUnique({
     where: { slug },
   });
 
   if (!author) {
-    return {
-      title: "Author Not Found",
-    };
+    notFound();
   }
 
-  const title = `${author.name} — Articles`;
+  const baseTitle = `${author.name} — Articles`;
+  const title = pageNum > 1 ? `${baseTitle} (Page ${pageNum})` : baseTitle;
+  const fallbackDesc = `Read all reporting, analysis, and articles by ${author.name} on GovCorp News.`;
   const description =
-    author.bio ||
-    `Read all reporting, analysis, and articles by ${author.name} on GovCorp News.`;
-  const canonicalUrl = `/author/${author.slug || slug}`;
-  const ogImageUrl = author.imageUrl || "/logo.png";
+    author.bio && author.bio.trim().length >= 50
+      ? author.bio.trim()
+      : author.bio?.trim()
+        ? `${author.bio.trim()} — ${fallbackDesc}`
+        : fallbackDesc;
+  const baseCanonical = `/author/${author.slug || slug}`;
+  const canonicalUrl = pageNum > 1 ? `${baseCanonical}?page=${pageNum}` : baseCanonical;
+  const ogImageUrl = author.imageUrl || DEFAULT_OG_IMAGE;
 
   return {
     title,
@@ -45,22 +59,22 @@ export async function generateMetadata({
       canonical: canonicalUrl,
     },
     openGraph: {
-      title,
+      title: `${title} | ${SITE_NAME}`,
       description,
       url: canonicalUrl,
-      siteName: "GovCorp News",
+      siteName: SITE_NAME,
       type: "profile",
       images: [
         {
           url: ogImageUrl,
-          alt: `${author.name} | GovCorp News`,
+          alt: `${author.name} | ${SITE_NAME}`,
         },
       ],
       locale: "en_IN",
     },
     twitter: {
       card: "summary_large_image",
-      title,
+      title: `${title} | ${SITE_NAME}`,
       description,
       images: [ogImageUrl],
     },
@@ -73,8 +87,7 @@ export default async function AuthorProfilePage({
 }: AuthorPageProps) {
   const { slug: rawSlug } = await params;
   const { page: rawPage } = await searchParams;
-  const cookieStore = await cookies();
-  const lang = cookieStore.get("lang")?.value;
+  const lang = "en";
 
   const slug = decodeURIComponent(rawSlug).toLowerCase().trim();
 
@@ -124,8 +137,41 @@ export default async function AuthorProfilePage({
     .slice(0, 2)
     .toUpperCase();
 
+  const baseUrl = getBaseUrl();
+  const authorUrl = `${baseUrl}/author/${author.slug || slug}`;
+  const authorJsonLd = {
+    "@context": "https://schema.org",
+    "@graph": [
+      getOrganizationNode(baseUrl),
+      {
+        "@type": "ProfilePage",
+        "@id": `${authorUrl}#webpage`,
+        url: authorUrl,
+        name: `${author.name} — Articles | ${SITE_NAME}`,
+        isPartOf: { "@id": `${baseUrl}/#website` },
+        mainEntity: {
+          "@type": "Person",
+          "@id": `${authorUrl}#person`,
+          name: author.name,
+          url: authorUrl,
+          ...(author.bio ? { description: author.bio } : {}),
+          ...(author.imageUrl ? { image: getAbsoluteUrl(author.imageUrl) } : {}),
+          worksFor: { "@id": `${baseUrl}/#organization` },
+        },
+      },
+      buildBreadcrumbList(baseUrl, authorUrl, [
+        { name: "Home", path: "/" },
+        { name: author.name, path: `/author/${author.slug || slug}` },
+      ]),
+    ],
+  };
+
   return (
     <div className="w-full bg-background min-h-screen pb-20 font-sans">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(authorJsonLd) }}
+      />
       {/* Top Header / Profile Banner */}
       <div className="bg-white border-b border-gray-200">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
@@ -162,7 +208,7 @@ export default async function AuthorProfilePage({
                     fill
                     className="object-cover"
                     sizes="112px"
-                    unoptimized={author.imageUrl.startsWith("/uploads/") || author.imageUrl.includes("blob.vercel-storage.com")}
+                    unoptimized={author.imageUrl.startsWith("data:")}
                   />
                 </div>
               ) : (

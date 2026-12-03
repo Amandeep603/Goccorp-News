@@ -49,6 +49,7 @@ export default function AdminLoginPage() {
             height={65}
             className="h-10 w-auto mx-auto object-contain"
             priority
+            unoptimized
           />
         </Link>
         <h2 className="mt-4 font-playfair font-bold text-2xl sm:text-3xl text-navy">

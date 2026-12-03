@@ -17,8 +17,17 @@ export async function generateMetadata({
   const query = q?.trim() || "";
 
   return {
-    title: query ? `Search: "${query}" | GovCorp News` : "Search | GovCorp News",
-    description: `Search results for ${query} across public sector enterprises, policies, and news.`,
+    title: query ? `Search: "${query}"` : "Search",
+    description: query
+      ? `Search results for "${query}" across public sector enterprises, policies, and corporate news on GovCorp News.`
+      : "Search articles, PSU companies, government policies, and corporate news on GovCorp News.",
+    alternates: {
+      canonical: "/search",
+    },
+    robots: {
+      index: false,
+      follow: true,
+    },
   };
 }
 

@@ -3,7 +3,13 @@ import { Metadata } from "next";
 import prisma from "@/lib/prisma";
 import ArticleCard from "@/components/public/ArticleCard";
 import { t } from "@/lib/i18n";
-import { SITE_NAME, DEFAULT_OG_IMAGE } from "@/lib/seo";
+import {
+  SITE_NAME,
+  DEFAULT_OG_IMAGE,
+  getBaseUrl,
+  getOrganizationNode,
+  buildBreadcrumbList,
+} from "@/lib/seo";
 
 export const revalidate = 300;
 
@@ -13,30 +19,42 @@ interface TopStoriesPageProps {
 
 const ITEMS_PER_PAGE = 10;
 
-export async function generateMetadata(): Promise<Metadata> {
-  const title = "Top Stories";
+export async function generateMetadata({
+  searchParams,
+}: TopStoriesPageProps): Promise<Metadata> {
+  const { page } = await searchParams;
+  const pageNum = Math.max(1, parseInt(page || "1", 10) || 1);
+  const title = pageNum > 1 ? `Top Stories — Page ${pageNum}` : "Top Stories";
   const description = "Explore top editorial stories, breaking reports, and featured developments across India's PSU and corporate sectors.";
+  const canonicalUrl = pageNum > 1 ? `/top-stories?page=${pageNum}` : "/top-stories";
 
   return {
     title,
     description,
     alternates: {
-      canonical: "/top-stories",
+      canonical: canonicalUrl,
     },
     openGraph: {
-      title,
+      title: `${title} | ${SITE_NAME}`,
       description,
-      url: "/top-stories",
+      url: canonicalUrl,
       siteName: SITE_NAME,
       images: [
         {
           url: DEFAULT_OG_IMAGE,
           width: 1200,
           height: 630,
-          alt: title,
+          alt: `${title} | ${SITE_NAME}`,
         },
       ],
+      locale: "en_IN",
       type: "website",
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: `${title} | ${SITE_NAME}`,
+      description,
+      images: [DEFAULT_OG_IMAGE],
     },
   };
 }
@@ -95,9 +113,36 @@ export default async function TopStoriesPage({ searchParams }: TopStoriesPagePro
   }
 
   const totalPages = Math.ceil(totalCount / ITEMS_PER_PAGE) || 1;
+  const baseUrl = getBaseUrl();
+  const pageUrl = `${baseUrl}/top-stories`;
+  const topStoriesJsonLd = {
+    "@context": "https://schema.org",
+    "@graph": [
+      getOrganizationNode(baseUrl),
+      {
+        "@type": "CollectionPage",
+        "@id": `${pageUrl}#webpage`,
+        url: pageUrl,
+        name: `Top Stories | ${SITE_NAME}`,
+        description:
+          "Explore top editorial stories, breaking reports, and featured developments across India's PSU and corporate sectors.",
+        isPartOf: { "@id": `${baseUrl}/#website` },
+        publisher: { "@id": `${baseUrl}/#organization` },
+        inLanguage: "en-IN",
+      },
+      buildBreadcrumbList(baseUrl, pageUrl, [
+        { name: "Home", path: "/" },
+        { name: "Top Stories", path: "/top-stories" },
+      ]),
+    ],
+  };
 
   return (
     <div className="min-h-screen bg-background pb-16 font-sans">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(topStoriesJsonLd) }}
+      />
       {/* Breadcrumb Strip */}
       <div className="bg-white border-b border-gray-200 shadow-2xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3">

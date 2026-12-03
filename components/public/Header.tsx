@@ -137,6 +137,7 @@ export default function Header({ initialNavItems = [] }: HeaderProps = {}) {
                 height={65}
                 className="h-9 sm:h-11 w-auto max-w-[150px] sm:max-w-[180px] object-contain"
                 priority
+                unoptimized
               />
             </Link>
 
@@ -343,6 +344,7 @@ export default function Header({ initialNavItems = [] }: HeaderProps = {}) {
                   height={51}
                   className="h-8 w-auto max-w-[140px] object-contain"
                   priority
+                  unoptimized
                 />
                 <button
                   type="button"

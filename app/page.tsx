@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Image from "next/image";
 import Link from "next/link";
 import prisma from "@/lib/prisma";
 import ArticleCard, { getBadgeColor, getCompanyRatnaBadge } from "@/components/public/ArticleCard";
@@ -52,10 +51,10 @@ export default async function Home() {
   const lang = "en";
 
   // Target sections for category section blocks
-  const targetSections: { title: string; slug: string; excludeSubSlug?: string }[] = [
+  const targetSections: { title: string; slug: string; href?: string; excludeSubSlug?: string }[] = [
     { title: "Sectors", slug: "sectors" },
     { title: "Government & Policy", slug: "government", excludeSubSlug: "states" },
-    { title: "States News", slug: "states" },
+    { title: "States News", slug: "states", href: "/government/states" },
     { title: "Companies", slug: "companies" },
     { title: "Market", slug: "market" },
   ];
@@ -147,7 +146,7 @@ export default async function Home() {
         });
 
         if (!category) {
-          return { title: sec.title, slug: sec.slug, items: [] };
+          return { title: sec.title, slug: sec.slug, href: sec.href || `/${sec.slug}`, items: [] };
         }
 
         // Include parent category ID and child subcategory IDs (excluding any specifically excluded child)
@@ -170,6 +169,7 @@ export default async function Home() {
         return {
           title: sec.title,
           slug: sec.slug,
+          href: sec.href || `/${sec.slug}`,
           items,
         };
       })
@@ -179,7 +179,6 @@ export default async function Home() {
   // Filter out any sections that have 0 real articles
   const activeSections = sectionsWithArticles.filter((s) => s.items.length > 0);
 
-  const hasHeroImage = Boolean(heroMain?.imageUrl && heroMain.imageUrl.trim() !== "");
   const heroRatna = getCompanyRatnaBadge(heroMain?.company);
 
   const heroCategory = heroMain?.category?.name || "Featured";
@@ -284,12 +283,12 @@ export default async function Home() {
                         </div>
 
                         {/* Headline */}
-                        <h2
+                        <h1
                           className="font-playfair text-2xl sm:text-3xl lg:text-[32px] font-extrabold text-navy group-hover:text-saffron transition-colors leading-[1.22] tracking-tight mb-3.5"
                           title={heroTitle}
                         >
                           <Link href={`/article/${heroMain.slug}`}>{heroTitle}</Link>
-                        </h2>
+                        </h1>
 
                         {/* Text-Forward Split: Summary & Metadata on Left, Compact Thumbnail on Right */}
                         <div className="flex flex-col sm:flex-row gap-5 items-start">
@@ -408,7 +407,7 @@ export default async function Home() {
                   </div>
 
                   <Link
-                    href={`/${section.slug}`}
+                    href={section.href}
                     className="group flex items-center gap-1 text-xs font-semibold text-navy hover:text-saffron transition-colors notranslate"
                     translate="no"
                   >

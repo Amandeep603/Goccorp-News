@@ -2,9 +2,16 @@ import { notFound } from "next/navigation";
 import { Metadata } from "next";
 import prisma from "@/lib/prisma";
 import InfiniteArticleFeed from "@/components/public/InfiniteArticleFeed";
-import { getBaseUrl } from "@/lib/seo";
+import {
+  getBaseUrl,
+  getAbsoluteUrl,
+  SITE_NAME,
+  DEFAULT_OG_IMAGE,
+  getOrganizationNode,
+  buildBreadcrumbList,
+} from "@/lib/seo";
 
-export const revalidate = 60;
+export const revalidate = 300;
 
 interface ArticlePageProps {
   params: Promise<{ slug: string }>;
@@ -22,9 +29,7 @@ export async function generateMetadata({
   });
 
   if (!article || article.status !== "published") {
-    return {
-      title: "Article Not Found",
-    };
+    notFound();
   }
 
   const isHindiSection = article.category?.slug === "hindi-news";
@@ -33,15 +38,22 @@ export async function generateMetadata({
     ? (article.titleHi?.trim() || article.title)
     : (isHi && article.titleHi?.trim() ? article.titleHi : article.title);
 
-  const displaySummary = isHindiSection
+  const rawDescription = isHindiSection
     ? (article.summaryHi?.trim() || article.summary || "")
     : (isHi && article.summaryHi?.trim() ? article.summaryHi : article.summary || "");
 
+  const plainContentFallback = (isHindiSection ? article.contentHi || article.content : article.content)
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 160);
+
+  const displaySummary = rawDescription || plainContentFallback;
+
   const canonicalUrl = `/article/${article.slug}`;
-  const baseUrl = getBaseUrl();
   const ogImageUrl = article.imageUrl
-    ? (article.imageUrl.startsWith("http") ? article.imageUrl : `${baseUrl}${article.imageUrl.startsWith("/") ? "" : "/"}${article.imageUrl}`)
-    : `${baseUrl}/logo.png`;
+    ? getAbsoluteUrl(article.imageUrl)
+    : getAbsoluteUrl(DEFAULT_OG_IMAGE);
 
   return {
     title: displayTitle,
@@ -50,14 +62,14 @@ export async function generateMetadata({
       canonical: canonicalUrl,
     },
     openGraph: {
-      title: displayTitle,
+      title: `${displayTitle} | ${SITE_NAME}`,
       description: displaySummary,
       url: canonicalUrl,
-      siteName: "GovCorp News",
+      siteName: SITE_NAME,
       type: "article",
       publishedTime: (article.publishedAt || article.createdAt).toISOString(),
       modifiedTime: article.updatedAt.toISOString(),
-      authors: article.author ? [article.author.name] : ["Editorial Team"],
+      authors: article.author ? [article.author.name] : [SITE_NAME],
       section: article.category?.name,
       images: [
         {
@@ -107,9 +119,17 @@ export default async function ArticlePage({ params }: ArticlePageProps) {
     ? (article.titleHi?.trim() || article.title)
     : (isHi && article.titleHi?.trim() ? article.titleHi : article.title);
 
-  const displaySummary = isHindiSection
+  const rawDescription = isHindiSection
     ? (article.summaryHi?.trim() || article.summary || "")
     : (isHi && article.summaryHi?.trim() ? article.summaryHi : article.summary || "");
+
+  const plainContentFallback = (isHindiSection ? article.contentHi || article.content : article.content)
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 160);
+
+  const displaySummary = rawDescription || plainContentFallback;
 
   // 3. Fetch 3 real related articles from the same category
   const relatedCategoryIds = article.categoryId
@@ -136,102 +156,75 @@ export default async function ArticlePage({ params }: ArticlePageProps) {
   const baseUrl = getBaseUrl();
   const articleUrl = `${baseUrl}/article/${article.slug}`;
   const resolvedImageUrl = article.imageUrl
-    ? (article.imageUrl.startsWith("http") ? article.imageUrl : `${baseUrl}${article.imageUrl.startsWith("/") ? "" : "/"}${article.imageUrl}`)
-    : `${baseUrl}/logo.png`;
+    ? getAbsoluteUrl(article.imageUrl)
+    : getAbsoluteUrl(DEFAULT_OG_IMAGE);
 
-  // Breadcrumb Schema
-  const breadcrumbItems = [
-    {
-      "@type": "ListItem",
-      position: 1,
-      name: "Home",
-      item: baseUrl,
-    },
-  ];
-
+  const breadcrumbEntries = [{ name: "Home", path: "/" }];
   if (article.category?.parent) {
-    breadcrumbItems.push({
-      "@type": "ListItem",
-      position: 2,
+    breadcrumbEntries.push({
       name: article.category.parent.name,
-      item: `${baseUrl}/${article.category.parent.slug}`,
+      path: `/${article.category.parent.slug}`,
     });
-    breadcrumbItems.push({
-      "@type": "ListItem",
-      position: 3,
+    breadcrumbEntries.push({
       name: article.category.name,
-      item: `${baseUrl}/${article.category.parent.slug}/${article.category.slug}`,
-    });
-    breadcrumbItems.push({
-      "@type": "ListItem",
-      position: 4,
-      name: displayTitle,
-      item: articleUrl,
+      path: `/${article.category.parent.slug}/${article.category.slug}`,
     });
   } else if (article.category) {
-    breadcrumbItems.push({
-      "@type": "ListItem",
-      position: 2,
+    breadcrumbEntries.push({
       name: article.category.name,
-      item: `${baseUrl}/${article.category.slug}`,
-    });
-    breadcrumbItems.push({
-      "@type": "ListItem",
-      position: 3,
-      name: displayTitle,
-      item: articleUrl,
-    });
-  } else {
-    breadcrumbItems.push({
-      "@type": "ListItem",
-      position: 2,
-      name: displayTitle,
-      item: articleUrl,
+      path: `/${article.category.slug}`,
     });
   }
+  breadcrumbEntries.push({
+    name: displayTitle,
+    path: `/article/${article.slug}`,
+  });
+
+  const authorSchema = article.author
+    ? [
+        {
+          "@type": "Person",
+          name: article.author.name,
+          ...(article.author.slug
+            ? { url: `${baseUrl}/author/${article.author.slug}` }
+            : {}),
+        },
+      ]
+    : [
+        {
+          "@type": "Organization",
+          name: SITE_NAME,
+          url: `${baseUrl}/`,
+        },
+      ];
 
   const jsonLd = {
     "@context": "https://schema.org",
     "@graph": [
+      getOrganizationNode(baseUrl),
       {
         "@type": "NewsArticle",
         "@id": `${articleUrl}#article`,
+        url: articleUrl,
         mainEntityOfPage: {
           "@type": "WebPage",
           "@id": articleUrl,
+          isPartOf: { "@id": `${baseUrl}/#website` },
         },
         headline: displayTitle,
         description: displaySummary,
         image: [resolvedImageUrl],
         datePublished: (article.publishedAt || article.createdAt).toISOString(),
         dateModified: article.updatedAt.toISOString(),
-        author: [
-          {
-            "@type": "Person",
-            name: article.author?.name || "Editorial Team",
-            ...(article.author?.slug ? { url: `${baseUrl}/author/${article.author.slug}` } : {}),
-          },
-        ],
+        author: authorSchema,
         publisher: {
-          "@type": "NewsMediaOrganization",
-          name: "GovCorp News",
-          url: baseUrl,
-          logo: {
-            "@type": "ImageObject",
-            url: `${baseUrl}/logo.png`,
-            width: 600,
-            height: 60,
-          },
+          "@id": `${baseUrl}/#organization`,
         },
         ...(article.category?.name ? { articleSection: article.category.name } : {}),
         inLanguage: isHindiSection ? "hi-IN" : "en-IN",
         isAccessibleForFree: true,
       },
-      {
-        "@type": "BreadcrumbList",
-        "@id": `${articleUrl}#breadcrumb`,
-        itemListElement: breadcrumbItems,
-      },
+      buildBreadcrumbList(baseUrl, articleUrl, breadcrumbEntries),
     ],
   };
 
@@ -245,7 +238,7 @@ export default async function ArticlePage({ params }: ArticlePageProps) {
       
       {/* Infinite Article Feed */}
       <InfiniteArticleFeed
-        initialArticle={article as any}
+        initialArticle={article}
         initialRelatedArticles={relatedArticles}
         lang={lang}
         baseUrl={baseUrl}

@@ -8,6 +8,7 @@ import { useSession, signOut } from "next-auth/react";
 
 interface AdminShellProps {
   children: React.ReactNode;
+  newEnquiryCount?: number;
 }
 
 const navItems = [
@@ -95,9 +96,24 @@ const navItems = [
       </svg>
     ),
   },
+  {
+    name: "Contact Enquiries",
+    href: "/admin/contact-enquiries",
+    badgeKey: "newEnquiries" as const,
+    icon: (
+      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth="2"
+          d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"
+        />
+      </svg>
+    ),
+  },
 ];
 
-export default function AdminShell({ children }: AdminShellProps) {
+export default function AdminShell({ children, newEnquiryCount = 0 }: AdminShellProps) {
   const pathname = usePathname();
   const { data: session } = useSession();
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -148,6 +164,7 @@ export default function AdminShell({ children }: AdminShellProps) {
               height={45}
               className="h-8 w-auto object-contain"
               priority
+              unoptimized
             />
             <span className="text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-sm bg-navy/10 text-navy border border-navy/20">
               Admin
@@ -265,7 +282,15 @@ export default function AdminShell({ children }: AdminShellProps) {
                     <span className={isActive ? "text-saffron" : "text-gray-400"}>
                       {item.icon}
                     </span>
-                    <span>{item.name}</span>
+                    <span className="flex-1">{item.name}</span>
+                    {"badgeKey" in item && item.badgeKey === "newEnquiries" && newEnquiryCount > 0 && (
+                      <span
+                        className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold bg-saffron text-white"
+                        aria-label={`${newEnquiryCount} new enquiries`}
+                      >
+                        {newEnquiryCount > 99 ? "99+" : newEnquiryCount}
+                      </span>
+                    )}
                   </Link>
                 );
               })}

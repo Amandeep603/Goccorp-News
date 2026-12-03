@@ -1,11 +1,17 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { Metadata } from "next";
 import prisma from "@/lib/prisma";
 import ArticleCard from "@/components/public/ArticleCard";
-import { getBaseUrl } from "@/lib/seo";
+import {
+  getBaseUrl,
+  SITE_NAME,
+  DEFAULT_OG_IMAGE,
+  getOrganizationNode,
+  buildBreadcrumbList,
+} from "@/lib/seo";
 
-export const revalidate = 60;
+export const revalidate = 300;
 
 interface CategoryPageProps {
   params: Promise<{ category: string }>;
@@ -16,29 +22,39 @@ const ITEMS_PER_PAGE = 8;
 
 export async function generateMetadata({
   params,
+  searchParams,
 }: CategoryPageProps): Promise<Metadata> {
   const { category: rawSlug } = await params;
+  const { page: rawPage } = await searchParams;
   const slug = decodeURIComponent(rawSlug).toLowerCase().trim();
+  const pageNum = Math.max(1, parseInt(rawPage || "1", 10) || 1);
+
+  if (slug === "home") {
+    return {
+      title: SITE_NAME,
+      alternates: { canonical: "/" },
+    };
+  }
 
   const category = await prisma.category.findFirst({
     where: { slug },
     include: { parent: true },
   });
 
-  const categoryTitle =
-    category?.name ||
-    slug
-      .split("-")
-      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-      .join(" ");
+  if (!category) {
+    notFound();
+  }
 
-  const title = `${categoryTitle} News`;
-  const description = `Latest public sector enterprise news, analysis, and government policy updates in ${categoryTitle}.`;
-  
+  const categoryTitle = category.name;
+  const baseTitle = `${categoryTitle} News`;
+  const title = pageNum > 1 ? `${baseTitle} — Page ${pageNum}` : baseTitle;
+  const description = `Latest public sector enterprise news, analysis, and government policy updates in ${categoryTitle} on ${SITE_NAME}.`;
+
   // Canonical URL: if this is a subcategory visited at root, point canonical to /parent/sub
-  const canonicalUrl = category?.parent
+  const baseCanonical = category.parent
     ? `/${category.parent.slug}/${category.slug}`
     : `/${slug}`;
+  const canonicalUrl = pageNum > 1 ? `${baseCanonical}?page=${pageNum}` : baseCanonical;
 
   return {
     title,
@@ -47,16 +63,16 @@ export async function generateMetadata({
       canonical: canonicalUrl,
     },
     openGraph: {
-      title,
+      title: `${title} | ${SITE_NAME}`,
       description,
       url: canonicalUrl,
-      siteName: "GovCorp News",
+      siteName: SITE_NAME,
       images: [
         {
-          url: "/logo.png",
+          url: DEFAULT_OG_IMAGE,
           width: 1200,
           height: 630,
-          alt: `${categoryTitle} News | GovCorp News`,
+          alt: `${title} | ${SITE_NAME}`,
         },
       ],
       locale: "en_IN",
@@ -64,9 +80,9 @@ export async function generateMetadata({
     },
     twitter: {
       card: "summary_large_image",
-      title,
+      title: `${title} | ${SITE_NAME}`,
       description,
-      images: ["/logo.png"],
+      images: [DEFAULT_OG_IMAGE],
     },
   };
 }
@@ -80,6 +96,10 @@ export default async function CategoryPage({
   const lang = "en";
 
   const categorySlug = decodeURIComponent(rawCategorySlug).toLowerCase().trim();
+
+  if (categorySlug === "home") {
+    permanentRedirect("/");
+  }
 
   // 1. Fetch category with its subcategories and parent from database
   const categoryFromDb = await prisma.category.findFirst({
@@ -95,24 +115,14 @@ export default async function CategoryPage({
     },
   });
 
-  const fallbackCategoryName = categorySlug
-    .split("-")
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(" ");
+  if (!categoryFromDb) {
+    notFound();
+  }
 
-  const category = categoryFromDb || {
-    id: "unseeded",
-    name: fallbackCategoryName,
-    slug: categorySlug,
-    children: [],
-    parent: null,
-    parentId: null,
-  };
+  const category = categoryFromDb;
 
   // Include parent category ID and any child subcategory IDs
-  const targetCategoryIds = categoryFromDb
-    ? [categoryFromDb.id, ...categoryFromDb.children.map((c) => c.id)]
-    : [];
+  const targetCategoryIds = [category.id, ...category.children.map((c) => c.id)];
 
   const whereClause = {
     status: "published",
@@ -155,63 +165,33 @@ export default async function CategoryPage({
   const canonicalPath = category.parent ? `/${category.parent.slug}/${category.slug}` : `/${category.slug}`;
   const canonicalUrl = `${baseUrl}${canonicalPath}`;
 
-  const breadcrumbItems = [
-    {
-      "@type": "ListItem",
-      position: 1,
-      name: "Home",
-      item: baseUrl,
-    },
-  ];
-
+  const breadcrumbEntries = [{ name: "Home", path: "/" }];
   if (category.parent) {
-    breadcrumbItems.push({
-      "@type": "ListItem",
-      position: 2,
+    breadcrumbEntries.push({
       name: category.parent.name,
-      item: `${baseUrl}/${category.parent.slug}`,
-    });
-    breadcrumbItems.push({
-      "@type": "ListItem",
-      position: 3,
-      name: category.name,
-      item: canonicalUrl,
-    });
-  } else {
-    breadcrumbItems.push({
-      "@type": "ListItem",
-      position: 2,
-      name: category.name,
-      item: canonicalUrl,
+      path: `/${category.parent.slug}`,
     });
   }
+  breadcrumbEntries.push({
+    name: category.name,
+    path: canonicalPath,
+  });
 
   const categoryJsonLd = {
     "@context": "https://schema.org",
     "@graph": [
+      getOrganizationNode(baseUrl),
       {
         "@type": "CollectionPage",
         "@id": `${canonicalUrl}#webpage`,
         url: canonicalUrl,
-        name: `${category.name} News | GovCorp News`,
-        description: `Latest public sector enterprise news, analysis, and government policy updates in ${category.name}.`,
-        publisher: {
-          "@type": "NewsMediaOrganization",
-          name: "GovCorp News",
-          url: baseUrl,
-          logo: {
-            "@type": "ImageObject",
-            url: `${baseUrl}/logo.png`,
-            width: 600,
-            height: 60,
-          },
-        },
+        name: `${category.name} News | ${SITE_NAME}`,
+        description: `Latest public sector enterprise news, analysis, and government policy updates in ${category.name} on ${SITE_NAME}.`,
+        isPartOf: { "@id": `${baseUrl}/#website` },
+        publisher: { "@id": `${baseUrl}/#organization` },
+        inLanguage: category.slug === "hindi-news" ? "hi-IN" : "en-IN",
       },
-      {
-        "@type": "BreadcrumbList",
-        "@id": `${canonicalUrl}#breadcrumb`,
-        itemListElement: breadcrumbItems,
-      },
+      buildBreadcrumbList(baseUrl, canonicalUrl, breadcrumbEntries),
     ],
   };
 

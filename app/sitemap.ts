@@ -4,91 +4,186 @@ import { getBaseUrl } from "@/lib/seo";
 
 export const revalidate = 3600;
 
+const LEGAL_LAST_UPDATED = new Date("2026-11-25T00:00:00.000Z");
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = getBaseUrl();
 
-  // 1. Homepage & Core Pages
+  // Fetch published articles with category & author IDs to compute accurate lastModified values
+  const [categories, articles, authors] = await Promise.all([
+    prisma.category.findMany({
+      include: {
+        parent: true,
+      },
+    }),
+    prisma.article.findMany({
+      where: {
+        status: "published",
+      },
+      select: {
+        slug: true,
+        categoryId: true,
+        authorId: true,
+        isTopStory: true,
+        isFeatured: true,
+        updatedAt: true,
+        publishedAt: true,
+        createdAt: true,
+      },
+      orderBy: {
+        publishedAt: "desc",
+      },
+    }),
+    prisma.author.findMany({
+      where: {
+        slug: { not: null },
+      },
+      select: {
+        id: true,
+        slug: true,
+      },
+    }),
+  ]);
+
+  const getArticleDate = (a: {
+    updatedAt: Date;
+    publishedAt: Date | null;
+    createdAt: Date;
+  }) => a.updatedAt || a.publishedAt || a.createdAt;
+
+  // Track latest article date globally, per category, and per author
+  let latestPublishedDate: Date | undefined;
+  let latestTopStoryDate: Date | undefined;
+  const latestByCategory = new Map<string, Date>();
+  const latestByAuthor = new Map<string, Date>();
+
+  for (const article of articles) {
+    const dt = getArticleDate(article);
+    if (!latestPublishedDate || dt > latestPublishedDate) {
+      latestPublishedDate = dt;
+    }
+    if ((article.isTopStory || article.isFeatured) && (!latestTopStoryDate || dt > latestTopStoryDate)) {
+      latestTopStoryDate = dt;
+    }
+    if (article.categoryId) {
+      const prev = latestByCategory.get(article.categoryId);
+      if (!prev || dt > prev) {
+        latestByCategory.set(article.categoryId, dt);
+      }
+    }
+    if (article.authorId) {
+      const prev = latestByAuthor.get(article.authorId);
+      if (!prev || dt > prev) {
+        latestByAuthor.set(article.authorId, dt);
+      }
+    }
+  }
+
+  // Child category map for parent categories
+  const childrenByParentId = new Map<string, string[]>();
+  for (const cat of categories) {
+    if (cat.parentId) {
+      const existing = childrenByParentId.get(cat.parentId) || [];
+      existing.push(cat.id);
+      childrenByParentId.set(cat.parentId, existing);
+    }
+  }
+
+  const getCategoryLastModified = (catId: string): Date | undefined => {
+    let latest = latestByCategory.get(catId);
+    const childIds = childrenByParentId.get(catId) || [];
+    for (const childId of childIds) {
+      const childDate = latestByCategory.get(childId);
+      if (childDate && (!latest || childDate > latest)) {
+        latest = childDate;
+      }
+    }
+    return latest;
+  };
+
+  const hindiCat = categories.find((c) => c.slug === "hindi-news");
+  const hindiLastModified = hindiCat ? getCategoryLastModified(hindiCat.id) : undefined;
+
+  // 1. Homepage, Core Editorial Feeds & Static Pages
   const staticRoutes: MetadataRoute.Sitemap = [
     {
-      url: `${baseUrl}`,
-      lastModified: new Date(),
-      changeFrequency: "daily",
+      url: `${baseUrl}/`,
+      ...(latestPublishedDate ? { lastModified: latestPublishedDate } : {}),
+      changeFrequency: "hourly",
       priority: 1.0,
     },
     {
       url: `${baseUrl}/top-stories`,
-      lastModified: new Date(),
-      changeFrequency: "daily",
+      ...(latestTopStoryDate || latestPublishedDate
+        ? { lastModified: latestTopStoryDate || latestPublishedDate }
+        : {}),
+      changeFrequency: "hourly",
       priority: 0.9,
     },
     {
       url: `${baseUrl}/hindi-news`,
-      lastModified: new Date(),
+      ...(hindiLastModified ? { lastModified: hindiLastModified } : {}),
       changeFrequency: "daily",
       priority: 0.9,
     },
+    {
+      url: `${baseUrl}/about-us`,
+      changeFrequency: "monthly",
+      priority: 0.6,
+    },
+    {
+      url: `${baseUrl}/contact-us`,
+      changeFrequency: "monthly",
+      priority: 0.6,
+    },
+    {
+      url: `${baseUrl}/privacy-policy`,
+      lastModified: LEGAL_LAST_UPDATED,
+      changeFrequency: "yearly",
+      priority: 0.4,
+    },
+    {
+      url: `${baseUrl}/terms-of-use`,
+      lastModified: LEGAL_LAST_UPDATED,
+      changeFrequency: "yearly",
+      priority: 0.4,
+    },
   ];
 
-  // 2. Categories & Subcategories
-  const categories = await prisma.category.findMany({
-    include: {
-      parent: true,
-    },
-  });
-
+  // 2. Valid Public Categories & Subcategories
   const categoryRoutes: MetadataRoute.Sitemap = categories
     .filter((cat) => cat.slug !== "home" && cat.slug !== "hindi-news")
     .map((cat) => {
       const path = cat.parent ? `/${cat.parent.slug}/${cat.slug}` : `/${cat.slug}`;
+      const catLastMod = getCategoryLastModified(cat.id);
       return {
         url: `${baseUrl}${path}`,
-        lastModified: new Date(),
+        ...(catLastMod ? { lastModified: catLastMod } : {}),
         changeFrequency: "daily",
         priority: cat.parent ? 0.75 : 0.85,
       };
     });
 
   // 3. Published Articles ONLY (excludes drafts)
-  const articles = await prisma.article.findMany({
-    where: {
-      status: "published",
-    },
-    select: {
-      slug: true,
-      updatedAt: true,
-      publishedAt: true,
-      createdAt: true,
-    },
-    orderBy: {
-      publishedAt: "desc",
-    },
-  });
-
   const articleRoutes: MetadataRoute.Sitemap = articles.map((article) => ({
     url: `${baseUrl}/article/${article.slug}`,
-    lastModified: article.updatedAt || article.publishedAt || article.createdAt,
-    changeFrequency: "daily",
+    lastModified: getArticleDate(article),
+    changeFrequency: "weekly",
     priority: 0.8,
   }));
 
   // 4. Authors (with valid slugs)
-  const authors = await prisma.author.findMany({
-    where: {
-      slug: { not: null },
-    },
-    select: {
-      slug: true,
-    },
-  });
-
   const authorRoutes: MetadataRoute.Sitemap = authors
     .filter((a) => a.slug && a.slug.trim() !== "")
-    .map((author) => ({
-      url: `${baseUrl}/author/${author.slug}`,
-      lastModified: new Date(),
-      changeFrequency: "monthly",
-      priority: 0.6,
-    }));
+    .map((author) => {
+      const authorLastMod = latestByAuthor.get(author.id);
+      return {
+        url: `${baseUrl}/author/${author.slug}`,
+        ...(authorLastMod ? { lastModified: authorLastMod } : {}),
+        changeFrequency: "weekly",
+        priority: 0.6,
+      };
+    });
 
   return [
     ...staticRoutes,
