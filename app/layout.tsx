@@ -5,6 +5,7 @@ import Header from "@/components/public/Header";
 import Footer from "@/components/public/Footer";
 import GoogleTranslate from "@/components/public/GoogleTranslate";
 import GoogleAnalyticsConsent from "@/components/analytics/GoogleAnalyticsConsent";
+import CloudflareWebAnalytics from "@/components/analytics/CloudflareWebAnalytics";
 import { getBaseUrl, SITE_NAME, DEFAULT_SITE_TITLE, DEFAULT_SITE_DESCRIPTION, DEFAULT_OG_IMAGE } from "@/lib/seo";
 import { getNavbarCategories } from "@/lib/categories";
 
@@ -73,6 +74,7 @@ export default async function RootLayout({
 }>) {
   const initialNavItems = await getNavbarCategories();
   const gaMeasurementId = (process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID || "").trim();
+  const cfAnalyticsToken = (process.env.NEXT_PUBLIC_CLOUDFLARE_ANALYTICS_TOKEN || "").trim();
 
   return (
     <html lang="en" className={`${inter.variable} ${playfair.variable}`} suppressHydrationWarning>
@@ -81,6 +83,7 @@ export default async function RootLayout({
         <div className="flex-1">{children}</div>
         <Footer />
         <GoogleAnalyticsConsent measurementId={gaMeasurementId} />
+        <CloudflareWebAnalytics token={cfAnalyticsToken} />
         <GoogleTranslate />
       </body>
     </html>

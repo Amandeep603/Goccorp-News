@@ -7,6 +7,12 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { Cookie, ShieldCheck, X } from "lucide-react";
 import {
   clearGoogleAnalyticsCookies,
+  CONSENT_CHANGE_EVENT,
+  emptyStoreSubscribe,
+  getClientTrue,
+  getServerConsentSnapshot,
+  getServerFalse,
+  installAnalyticsTransportGuards,
   isExcludedAnalyticsPath,
   isValidGa4MeasurementId,
   OPEN_COOKIE_PREFERENCES_EVENT,
@@ -17,58 +23,39 @@ import {
   saveStoredConsent,
   setGaDisableFlag,
   shouldEnableGa4Scripts,
-  type AnalyticsConsentStatus,
+  subscribeToConsentStore,
 } from "@/lib/analytics";
 
 declare global {
   interface Window {
     dataLayer?: unknown[];
     gtag?: (...args: unknown[]) => void;
-    __govcorpGaInitializedId?: string;
+    __govcorpGaConsentDefaultSet?: boolean;
+    __govcorpGaConfiguredId?: string;
   }
 }
 
-const CONSENT_CHANGE_EVENT = "govcorp:cookie-consent-changed";
-const emptySubscribe = () => () => {};
-
-function subscribeToConsentStore(callback: () => void) {
-  window.addEventListener(CONSENT_CHANGE_EVENT, callback);
-  window.addEventListener("storage", callback);
-  return () => {
-    window.removeEventListener(CONSENT_CHANGE_EVENT, callback);
-    window.removeEventListener("storage", callback);
-  };
-}
-
-function getClientTrue() {
-  return true;
-}
-
-function getServerFalse() {
-  return false;
-}
-
-function getServerConsentSnapshot(): AnalyticsConsentStatus {
-  return "unset";
-}
-
-function ensureGtagBootstrap(measurementId: string, initialAnalyticsGranted: boolean) {
+function ensureGtagQueueFunction() {
   if (typeof window === "undefined") return;
-
   window.dataLayer = window.dataLayer || [];
   if (typeof window.gtag !== "function") {
-    window.gtag = function gtag(...args: unknown[]) {
-      window.dataLayer!.push(args);
+    // CRITICAL: gtag.js inspects Object.prototype.toString.call(item) === "[object Arguments]".
+    // Rest arrays (...args) are silently ignored by gtag.js; always push native `arguments`.
+    window.gtag = function gtag() {
+      // eslint-disable-next-line prefer-rest-params
+      window.dataLayer!.push(arguments);
     };
   }
+}
 
-  if (window.__govcorpGaInitializedId === measurementId) {
-    return;
-  }
-  window.__govcorpGaInitializedId = measurementId;
+function ensureConsentDefaults() {
+  if (typeof window === "undefined") return;
+  ensureGtagQueueFunction();
+  if (window.__govcorpGaConsentDefaultSet) return;
+  window.__govcorpGaConsentDefaultSet = true;
 
-  // Google Consent Mode v2: deny non-essential tracking and all ad signals by default
-  window.gtag("consent", "default", {
+  // Google Consent Mode v2: deny analytics & all advertising signals by default
+  window.gtag?.("consent", "default", {
     analytics_storage: "denied",
     ad_storage: "denied",
     ad_user_data: "denied",
@@ -77,9 +64,14 @@ function ensureGtagBootstrap(measurementId: string, initialAnalyticsGranted: boo
     security_storage: "granted",
     wait_for_update: 500,
   });
+}
 
-  if (initialAnalyticsGranted) {
-    window.gtag("consent", "update", {
+function ensureGa4Configured(measurementId: string, analyticsGranted: boolean) {
+  if (typeof window === "undefined" || !isValidGa4MeasurementId(measurementId)) return;
+  ensureConsentDefaults();
+
+  if (analyticsGranted) {
+    window.gtag?.("consent", "update", {
       analytics_storage: "granted",
       ad_storage: "denied",
       ad_user_data: "denied",
@@ -87,10 +79,15 @@ function ensureGtagBootstrap(measurementId: string, initialAnalyticsGranted: boo
     });
   }
 
-  window.gtag("set", "url_passthrough", false);
-  window.gtag("set", "ads_data_redaction", true);
-  window.gtag("js", new Date());
-  window.gtag("config", measurementId, {
+  if (window.__govcorpGaConfiguredId === measurementId) {
+    return;
+  }
+  window.__govcorpGaConfiguredId = measurementId;
+
+  window.gtag?.("set", "url_passthrough", false);
+  window.gtag?.("set", "ads_data_redaction", true);
+  window.gtag?.("js", new Date());
+  window.gtag?.("config", measurementId, {
     send_page_view: false,
     allow_google_signals: false,
     allow_ad_personalization_signals: false,
@@ -113,12 +110,15 @@ function PageViewTracker({
   useEffect(() => {
     if (!active || typeof window === "undefined") return;
     if (isExcludedAnalyticsPath(pathname)) return;
-    if (typeof window.gtag !== "function") return;
 
     const currentRouteKey = `${pathname || "/"}${searchString ? `?${searchString}` : ""}`;
     if (lastTrackedUrlRef.current === currentRouteKey) {
       return;
     }
+
+    // Ensure gtag queue and config are initialized even when child useEffect runs before parent
+    setGaDisableFlag(measurementId, false);
+    ensureGa4Configured(measurementId, true);
 
     // Defer slightly so Next.js updates document.title on client-side navigations
     const timer = window.setTimeout(() => {
@@ -155,7 +155,7 @@ export default function GoogleAnalyticsConsent({
   const pathname = usePathname();
   const isExcludedRoute = isExcludedAnalyticsPath(pathname);
 
-  const isClient = useSyncExternalStore(emptySubscribe, getClientTrue, getServerFalse);
+  const isClient = useSyncExternalStore(emptyStoreSubscribe, getClientTrue, getServerFalse);
   const consentState = useSyncExternalStore(
     subscribeToConsentStore,
     readStoredConsent,
@@ -174,6 +174,7 @@ export default function GoogleAnalyticsConsent({
     });
 
   useEffect(() => {
+    installAnalyticsTransportGuards();
     const openHandler = () => {
       setPreferencesOpen(true);
     };
@@ -187,34 +188,31 @@ export default function GoogleAnalyticsConsent({
     if (typeof window === "undefined" || !isValidGa4MeasurementId(measurementId)) {
       return;
     }
+
     const analyticsActive = gaRuntimeAllowed && consentState === "granted";
-    // Immediately disable or enable gtag.js globally (including across client-side routes to /admin)
     setGaDisableFlag(measurementId, !analyticsActive);
 
     if (gaRuntimeAllowed) {
-      ensureGtagBootstrap(measurementId, consentState === "granted");
+      ensureConsentDefaults();
+      if (analyticsActive) {
+        ensureGa4Configured(measurementId, true);
+      }
     }
   }, [gaRuntimeAllowed, measurementId, consentState]);
 
   const handleAcceptAnalytics = () => {
-    setGaDisableFlag(measurementId, false);
     saveStoredConsent(true);
     window.dispatchEvent(new Event(CONSENT_CHANGE_EVENT));
     setPreferencesOpen(false);
 
     if (gaRuntimeAllowed && typeof window !== "undefined") {
-      ensureGtagBootstrap(measurementId, true);
-      window.gtag?.("consent", "update", {
-        analytics_storage: "granted",
-        ad_storage: "denied",
-        ad_user_data: "denied",
-        ad_personalization: "denied",
-      });
+      setGaDisableFlag(measurementId, false);
+      ensureGa4Configured(measurementId, true);
     }
   };
 
   const handleRejectNonEssential = () => {
-    // Engage official gtag kill-switch before consent update so no network beacon leaves after withdrawal
+    // Engage official gtag kill-switch before updating consent so no further requests leave
     setGaDisableFlag(measurementId, true);
     saveStoredConsent(false);
     window.dispatchEvent(new Event(CONSENT_CHANGE_EVENT));
@@ -222,7 +220,7 @@ export default function GoogleAnalyticsConsent({
     clearGoogleAnalyticsCookies();
 
     if (gaRuntimeAllowed && typeof window !== "undefined") {
-      ensureGtagBootstrap(measurementId, false);
+      ensureConsentDefaults();
       window.gtag?.("consent", "update", {
         analytics_storage: "denied",
         ad_storage: "denied",
@@ -276,7 +274,7 @@ export default function GoogleAnalyticsConsent({
                   <ShieldCheck className="w-3.5 h-3.5 text-green shrink-0" aria-hidden="true" />
                 </p>
                 <p className="mt-1">
-                  We use essential storage for security and site preferences, and optional Google Analytics cookies (denied by default) to measure readership and improve our journalism. Advertising cookies remain disabled.{" "}
+                  We use essential storage for security and site preferences, cookieless aggregate traffic measurement (Cloudflare Web Analytics, unless rejected), and optional Google Analytics 4 cookies (denied by default) to improve our journalism. Advertising cookies remain disabled.{" "}
                   <Link
                     href="/privacy-policy#section-3"
                     className="font-semibold text-navy underline decoration-saffron/70 underline-offset-2 hover:text-saffron transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-saffron rounded-xs"

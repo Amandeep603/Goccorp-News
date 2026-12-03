@@ -1,5 +1,6 @@
 export const COOKIE_CONSENT_STORAGE_KEY = "govcorp_cookie_consent_v1";
 export const OPEN_COOKIE_PREFERENCES_EVENT = "govcorp:open-cookie-preferences";
+export const CONSENT_CHANGE_EVENT = "govcorp:cookie-consent-changed";
 
 export type AnalyticsConsentStatus = "unset" | "granted" | "denied";
 
@@ -10,6 +11,7 @@ export interface StoredCookieConsent {
 }
 
 const GA4_ID_REGEX = /^G-[A-Z0-9]+$/i;
+const CLOUDFLARE_TOKEN_REGEX = /^[a-f0-9]{16,64}$/i;
 
 const SENSITIVE_QUERY_PARAM_REGEX =
   /^(?:email|e-mail|mail|phone|mobile|tel|telephone|name|full_?name|first_?name|last_?name|message|subject|organisation|organization|company|token|secret|password|pass|auth|code)$/i;
@@ -27,6 +29,10 @@ export function setGaDisableFlag(measurementId: string, disabled: boolean): void
 
 export function isValidGa4MeasurementId(id: string | null | undefined): boolean {
   return Boolean(id && GA4_ID_REGEX.test(id.trim()));
+}
+
+export function isValidCloudflareToken(token: string | null | undefined): boolean {
+  return Boolean(token && CLOUDFLARE_TOKEN_REGEX.test(token.trim()));
 }
 
 export function isExcludedAnalyticsPath(pathname: string | null | undefined): boolean {
@@ -65,6 +71,22 @@ export function shouldEnableGa4Scripts(params: {
     params.nodeEnv === "production" &&
     !isExcludedAnalyticsPath(params.pathname) &&
     !isLocalDevelopmentHost(params.hostname)
+  );
+}
+
+export function shouldEnableCloudflareAnalytics(params: {
+  token: string;
+  pathname: string | null | undefined;
+  hostname: string | null | undefined;
+  nodeEnv: string | undefined;
+  consentState: AnalyticsConsentStatus;
+}): boolean {
+  return (
+    isValidCloudflareToken(params.token) &&
+    params.nodeEnv === "production" &&
+    !isExcludedAnalyticsPath(params.pathname) &&
+    !isLocalDevelopmentHost(params.hostname) &&
+    params.consentState !== "denied"
   );
 }
 
@@ -146,6 +168,153 @@ export function saveStoredConsent(analyticsGranted: boolean): void {
     window.localStorage.setItem(COOKIE_CONSENT_STORAGE_KEY, JSON.stringify(payload));
   } catch {
     // Ignore storage quota / private mode failures gracefully
+  }
+}
+
+export function subscribeToConsentStore(callback: () => void): () => void {
+  window.addEventListener(CONSENT_CHANGE_EVENT, callback);
+  window.addEventListener("storage", callback);
+  return () => {
+    window.removeEventListener(CONSENT_CHANGE_EVENT, callback);
+    window.removeEventListener("storage", callback);
+  };
+}
+
+export function getServerConsentSnapshot(): AnalyticsConsentStatus {
+  return "unset";
+}
+
+export function getClientTrue(): boolean {
+  return true;
+}
+
+export function getServerFalse(): boolean {
+  return false;
+}
+
+export function emptyStoreSubscribe(): () => void {
+  return () => {};
+}
+
+export function shouldBlockAnalyticsRequest(params: {
+  url: string;
+  consentState: AnalyticsConsentStatus;
+  pathname: string | null | undefined;
+  hostname: string | null | undefined;
+}): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(params.url, "https://www.govcorpnews.com");
+  } catch {
+    return false;
+  }
+
+  const targetHost = parsed.hostname.toLowerCase();
+  const targetPath = parsed.pathname.toLowerCase();
+  const excludedRouteOrHost =
+    isExcludedAnalyticsPath(params.pathname) || isLocalDevelopmentHost(params.hostname);
+
+  const isCloudflareEndpoint =
+    ((targetHost === "cloudflareinsights.com" ||
+      targetHost.endsWith(".cloudflareinsights.com")) &&
+      targetPath.includes("/cdn-cgi/rum")) ||
+    (targetHost === "static.cloudflareinsights.com" && targetPath.includes("/beacon"));
+
+  if (isCloudflareEndpoint) {
+    return excludedRouteOrHost || params.consentState === "denied";
+  }
+
+  const isGoogleAnalyticsEndpoint =
+    ((targetHost === "google-analytics.com" ||
+      targetHost.endsWith(".google-analytics.com") ||
+      targetHost.endsWith(".analytics.google.com")) &&
+      (targetPath.includes("/collect") || targetPath.startsWith("/g/"))) ||
+    (targetHost.endsWith("googletagmanager.com") && targetPath.startsWith("/gtag/js"));
+
+  if (isGoogleAnalyticsEndpoint) {
+    return excludedRouteOrHost || params.consentState !== "granted";
+  }
+
+  return false;
+}
+
+declare global {
+  interface Window {
+    __govcorpTransportGuardInstalled?: boolean;
+  }
+}
+
+/**
+ * Enforces analytics consent rejection and /admin route exclusion across
+ * navigator.sendBeacon, fetch, and XMLHttpRequest transports in-session.
+ */
+export function installAnalyticsTransportGuards(): void {
+  if (typeof window === "undefined" || typeof navigator === "undefined") return;
+  if (window.__govcorpTransportGuardInstalled) return;
+  window.__govcorpTransportGuardInstalled = true;
+
+  const isBlocked = (targetUrl: string) =>
+    shouldBlockAnalyticsRequest({
+      url: targetUrl,
+      consentState: readStoredConsent(),
+      pathname: window.location.pathname,
+      hostname: window.location.hostname,
+    });
+
+  if (typeof navigator.sendBeacon === "function") {
+    const originalSendBeacon = navigator.sendBeacon.bind(navigator);
+    navigator.sendBeacon = (url: string | URL, data?: BodyInit | null): boolean => {
+      const targetUrl = typeof url === "string" ? url : url.toString();
+      if (isBlocked(targetUrl)) {
+        return true;
+      }
+      return originalSendBeacon(url, data);
+    };
+  }
+
+  if (typeof window.fetch === "function") {
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const targetUrl =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url;
+      if (isBlocked(targetUrl)) {
+        return Promise.resolve(new Response(null, { status: 204, statusText: "No Content" }));
+      }
+      return originalFetch(input, init);
+    };
+  }
+
+  if (typeof XMLHttpRequest !== "undefined") {
+    const originalOpen = XMLHttpRequest.prototype.open;
+    const originalSend = XMLHttpRequest.prototype.send;
+    const blockedRequests = new WeakSet<XMLHttpRequest>();
+
+    XMLHttpRequest.prototype.open = function open(
+      method: string,
+      url: string | URL,
+      async: boolean = true,
+      username?: string | null,
+      password?: string | null
+    ) {
+      const targetUrl = typeof url === "string" ? url : url.toString();
+      if (isBlocked(targetUrl)) {
+        blockedRequests.add(this);
+      } else {
+        blockedRequests.delete(this);
+      }
+      return originalOpen.call(this, method, url, async, username, password);
+    };
+
+    XMLHttpRequest.prototype.send = function send(body?: Document | XMLHttpRequestBodyInit | null) {
+      if (blockedRequests.has(this)) {
+        return;
+      }
+      return originalSend.call(this, body);
+    };
   }
 }
 

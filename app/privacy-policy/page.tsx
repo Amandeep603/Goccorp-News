@@ -171,17 +171,20 @@ export default function PrivacyPolicyPage() {
               <strong>Essential Storage &amp; Security Cookies:</strong> Necessary for core site functionality, authentication sessions on administrative routes, language preferences (such as Hindi translation when selected) and recording your cookie consent preference.
             </li>
             <li>
-              <strong>Google Analytics 4 (Consent-Based Analytics):</strong> Public pages use Google Analytics 4 (Measurement ID <code className="text-xs font-mono bg-slate-100 px-1 py-0.5 rounded-xs">G-ZY1TQ4CJX1</code>) with Google Consent Mode v2 enabled. Non-essential analytics tracking and cookies are denied by default and are activated only after you click <strong>Accept Analytics</strong> in our privacy banner. When enabled, GA4 helps us understand aggregated page views, article engagement, session trends, device types and referral traffic sources.
+              <strong>Cloudflare Web Analytics (Cookieless Aggregate Measurement):</strong> Public pages use Cloudflare Web Analytics to measure aggregate audience volume, page performance and Core Web Vitals. Cloudflare Web Analytics operates without analytics cookies, persistent cross-site identifiers or device fingerprinting. Where a visitor chooses <strong>Reject Non-Essential</strong> via our privacy banner or <strong>Cookie Preferences</strong>, Cloudflare Web Analytics is disabled alongside cookie-based analytics.
             </li>
             <li>
-              <strong>Advertising Cookies (Currently Disabled):</strong> Advertising storage, Google signals and ad personalisation signals remain denied and disabled until an advertising service is formally approved and integrated.
+              <strong>Google Analytics 4 (Optional Consent-Based Cookie Analytics):</strong> Public pages support Google Analytics 4 (Measurement ID <code className="text-xs font-mono bg-slate-100 px-1 py-0.5 rounded-xs">G-ZY1TQ4CJX1</code>) with Google Consent Mode v2 enabled. Non-essential GA4 tracking and cookies remain denied by default and activate only if you click <strong>Accept Analytics</strong>. When enabled, GA4 helps us understand aggregated page views, article engagement, sessions, device categories and referral sources.
+            </li>
+            <li>
+              <strong>Advertising Cookies (Currently Disabled):</strong> Advertising storage, Google signals and ad personalisation signals remain denied and disabled until an advertising service is approved and configured.
             </li>
           </ul>
           <p>
-            <strong>No Personal Contact Data in Analytics:</strong> Details submitted through our Contact Us form — including your name, email address, phone number, organisation and enquiry message — as well as administrative dashboard routes are excluded from and never transmitted to Google Analytics.
+            <strong>No Personal Contact Data in Analytics:</strong> Details submitted through our Contact Us form — including your name, email address, phone number, organisation and enquiry message — as well as administrative and API routes are excluded from and not transmitted to either Google Analytics or Cloudflare Web Analytics.
           </p>
           <p>
-            You can grant, reject or withdraw your analytics consent at any time via the <strong>Cookie Preferences</strong> link in the website footer, or manage and block cookies through your browser settings. For more details on how Google processes analytics data, visit:{" "}
+            You can grant, reject or withdraw analytics preferences at any time via the <strong>Cookie Preferences</strong> link in the website footer, or manage cookies through your browser settings. For more details on how Google and Cloudflare handle analytics data, visit:{" "}
             <a
               href="https://policies.google.com/technologies/partner-sites"
               target="_blank"
@@ -189,7 +192,17 @@ export default function PrivacyPolicyPage() {
               className={linkClass}
             >
               https://policies.google.com/technologies/partner-sites
+            </a>{" "}
+            and{" "}
+            <a
+              href="https://www.cloudflare.com/privacypolicy/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className={linkClass}
+            >
+              https://www.cloudflare.com/privacypolicy/
             </a>
+            .
           </p>
         </div>
       </section>
@@ -277,7 +290,7 @@ export default function PrivacyPolicyPage() {
           </p>
           <ul className={listClass}>
             <li>Website hosting and technical service providers.</li>
-            <li>Aggregated analytics providers (such as Google Analytics 4, only where analytics consent has been granted, without sharing personal contact form submissions).</li>
+            <li>Aggregated analytics providers (Cloudflare Web Analytics for cookieless aggregate traffic/performance measurement unless opted out, and Google Analytics 4 only where analytics consent has been granted, without sharing personal contact form submissions).</li>
             <li>Future advertising partners, where applicable and subject to consent controls.</li>
             <li>Security and maintenance service providers.</li>
           </ul>
