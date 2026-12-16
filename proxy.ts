@@ -40,15 +40,13 @@ const KNOWN_STATIC_ROOTS = new Set([
   "home",
 ]);
 
-function rewriteNotFound(req: NextRequest): NextResponse {
-  // Rewriting via req.nextUrl.clone() preserves the public origin behind reverse proxies
-  // (e.g. Nginx TLS termination) so Next.js handles the rewrite internally instead of proxying.
-  const url = req.nextUrl.clone();
-  url.pathname = "/__not-found/404/page";
-  url.search = "";
-  const res = NextResponse.rewrite(url);
-  res.headers.set("X-Robots-Tag", "noindex, nofollow");
-  return res;
+function rewriteNotFound(): NextResponse {
+  // Pass an origin-agnostic relative internal rewrite header so Next.js renders app/not-found.tsx
+  // cleanly behind reverse proxies (e.g. Nginx -> 127.0.0.1:3001) without external proxy mismatch.
+  const headers = new Headers();
+  headers.set("x-middleware-rewrite", "/__not-found/404/page");
+  headers.set("X-Robots-Tag", "noindex, nofollow");
+  return new NextResponse(null, { headers });
 }
 
 function hasValidTokenIdentity(
@@ -186,7 +184,7 @@ export async function proxy(req: NextRequest) {
         if (isArticlePubliclyVisible(article)) {
           return NextResponse.next();
         }
-        return rewriteNotFound(req);
+        return rewriteNotFound();
       }
 
       const slugRedirect = await prisma.articleSlugRedirect.findUnique({
@@ -207,7 +205,7 @@ export async function proxy(req: NextRequest) {
         }
       }
 
-      return rewriteNotFound(req);
+      return rewriteNotFound();
     } catch {
       return NextResponse.next();
     }
@@ -220,7 +218,7 @@ export async function proxy(req: NextRequest) {
       where: { slug },
       select: { id: true },
     }).catch(() => ({ id: "fallback" }));
-    return exists ? NextResponse.next() : rewriteNotFound(req);
+    return exists ? NextResponse.next() : rewriteNotFound();
   }
 
   if (segments[0] === "company" && segments.length === 2) {
@@ -229,7 +227,7 @@ export async function proxy(req: NextRequest) {
       where: { slug },
       select: { id: true },
     }).catch(() => ({ id: "fallback" }));
-    return exists ? NextResponse.next() : rewriteNotFound(req);
+    return exists ? NextResponse.next() : rewriteNotFound();
   }
 
   // 4. Category / Subcategory 404 enforcement for non-static routes
@@ -244,7 +242,7 @@ export async function proxy(req: NextRequest) {
       where: { slug: checkSlug },
       select: { id: true },
     }).catch(() => ({ id: "fallback" }));
-    return exists ? NextResponse.next() : rewriteNotFound(req);
+    return exists ? NextResponse.next() : rewriteNotFound();
   }
 
   return NextResponse.next();
