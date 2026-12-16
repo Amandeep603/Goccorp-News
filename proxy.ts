@@ -41,9 +41,12 @@ const KNOWN_STATIC_ROOTS = new Set([
 ]);
 
 function rewriteNotFound(req: NextRequest): NextResponse {
-  // Rewriting to an unmatched 3-segment path routes Next.js directly to `/_not-found`
-  // (`app/not-found.tsx`), guaranteeing a true HTTP 404 status before SSR streaming starts.
-  const res = NextResponse.rewrite(new URL("/__not-found/404/page", req.url));
+  // Rewriting via req.nextUrl.clone() preserves the public origin behind reverse proxies
+  // (e.g. Nginx TLS termination) so Next.js handles the rewrite internally instead of proxying.
+  const url = req.nextUrl.clone();
+  url.pathname = "/__not-found/404/page";
+  url.search = "";
+  const res = NextResponse.rewrite(url);
   res.headers.set("X-Robots-Tag", "noindex, nofollow");
   return res;
 }
@@ -83,7 +86,9 @@ export async function proxy(req: NextRequest) {
       const allowedRole = isAllowedAdminRole(token?.role);
 
       if (!hasValidTokenIdentity(token) || !allowedRole) {
-        const loginUrl = new URL("/admin/login", req.url);
+        const loginUrl = req.nextUrl.clone();
+        loginUrl.pathname = "/admin/login";
+        loginUrl.search = "";
         loginUrl.searchParams.set("callbackUrl", req.nextUrl.pathname);
         const loginRedirect = NextResponse.redirect(loginUrl);
         if (hasAnyNextAuthSessionCookie(req)) {
@@ -107,7 +112,10 @@ export async function proxy(req: NextRequest) {
       secureCookie: isSecureSessionCookie(),
     });
     if (hasValidTokenIdentity(token) && isAllowedAdminRole(token.role)) {
-      return NextResponse.redirect(new URL("/admin", req.url));
+      const adminUrl = req.nextUrl.clone();
+      adminUrl.pathname = "/admin";
+      adminUrl.search = "";
+      return NextResponse.redirect(adminUrl);
     }
 
     const requestHeaders = new Headers(req.headers);
@@ -192,10 +200,10 @@ export async function proxy(req: NextRequest) {
           select: { slug: true, status: true, publishedAt: true },
         });
         if (target && isArticlePubliclyVisible(target)) {
-          return NextResponse.redirect(
-            new URL(`/article/${target.slug}`, req.url),
-            308
-          );
+          const targetUrl = req.nextUrl.clone();
+          targetUrl.pathname = `/article/${target.slug}`;
+          targetUrl.search = "";
+          return NextResponse.redirect(targetUrl, 308);
         }
       }
 
