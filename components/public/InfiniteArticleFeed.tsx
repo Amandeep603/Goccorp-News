@@ -1,12 +1,12 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
-import Link from "next/link";
 import ArticleView, { ArticleData } from "./ArticleView";
+import type { PublicArticleCardProps } from "./ArticleCard";
 
 interface InfiniteArticleFeedProps {
   initialArticle: ArticleData;
-  initialRelatedArticles: any[];
+  initialRelatedArticles: PublicArticleCardProps[];
   lang?: string;
   baseUrl: string;
 }
@@ -34,10 +34,12 @@ export default function InfiniteArticleFeed({
   // Track the last loaded article slug to query the next in line
   const lastSlugRef = useRef<string>(initialArticle.slug);
   const categoryIdRef = useRef<string | null>(
-    initialArticle.category?.parentId || (initialArticle as any).categoryId || null
+    initialArticle.category?.parentId || initialArticle.categoryId || null
   );
 
-  hasMoreRef.current = hasMore;
+  useEffect(() => {
+    hasMoreRef.current = hasMore;
+  }, [hasMore]);
 
   useEffect(() => {
     isMountedRef.current = true;

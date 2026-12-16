@@ -1,8 +1,15 @@
 import { NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
 import { articleSchema, sanitizeArticleContent, generateSlug } from "@/lib/validations/article";
 import { validateAdminSession } from "@/lib/auth";
+import {
+  clearPublishedFeaturedConflicts,
+  revalidatePublicArticlePaths,
+} from "@/lib/publisher";
+import {
+  resolveScheduleUtcFromInput,
+  validateScheduledPublishAt,
+} from "@/lib/scheduling";
 
 export async function GET(req: Request) {
   try {
@@ -13,7 +20,7 @@ export async function GET(req: Request) {
     const status = searchParams.get("status");
 
     const whereClause: { status?: string } = {};
-    if (status && (status === "published" || status === "draft")) {
+    if (status && (status === "published" || status === "draft" || status === "scheduled")) {
       whereClause.status = status;
     }
 
@@ -50,7 +57,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
-    const { authorized, errorResponse } = await validateAdminSession();
+    const { authorized, errorResponse, session } = await validateAdminSession();
     if (!authorized) return errorResponse!;
 
     const body = await req.json();
@@ -107,13 +114,41 @@ export async function POST(req: Request) {
     }
 
     const isPublished = data.status === "published";
+    const isScheduled = data.status === "scheduled";
+    let scheduledPublishAt: Date | null = null;
+    let scheduledAt: Date | null = null;
+    let scheduledById: string | null = null;
+    let scheduledByEmail: string | null = null;
+
+    if (isScheduled) {
+      const resolved = resolveScheduleUtcFromInput({
+        scheduledPublishAt: data.scheduledPublishAt,
+        scheduledDateIst: data.scheduledDateIst,
+        scheduledTimeIst: data.scheduledTimeIst,
+      });
+      const validation = validateScheduledPublishAt(resolved.date);
+      if (!validation.valid) {
+        return NextResponse.json(
+          {
+            error: resolved.error || validation.error,
+            details: { scheduledPublishAt: [resolved.error || validation.error] },
+          },
+          { status: 400 }
+        );
+      }
+      scheduledPublishAt = validation.date;
+      scheduledAt = new Date();
+      const rawUserId = (session?.user as { id?: string } | undefined)?.id;
+      scheduledById =
+        rawUserId && /^[a-fA-F0-9]{24}$/.test(rawUserId) ? rawUserId : null;
+      scheduledByEmail = session?.user?.email || null;
+    }
+
     const publishedAt = isPublished ? new Date() : null;
 
-    if (data.isFeatured) {
-      await prisma.article.updateMany({
-        where: { isFeatured: true },
-        data: { isFeatured: false },
-      });
+    // Only replace currently featured published story when this article is actually published now
+    if (isPublished && data.isFeatured) {
+      await clearPublishedFeaturedConflicts(prisma);
     }
 
     const newArticle = await prisma.article.create({
@@ -125,9 +160,28 @@ export async function POST(req: Request) {
         summaryHi: data.summaryHi || null,
         content: sanitizedHtml,
         contentHi: sanitizedHtmlHi,
-        imageUrl: data.imageUrl || null,
+        imageUrl: data.imageUrl?.trim() || null,
+        seoTitle: data.seoTitle?.trim() || null,
+        seoDescription: data.seoDescription?.trim() || null,
+        focusKeyword: data.focusKeyword?.trim() || null,
+        canonicalUrl: data.canonicalUrl?.trim() || null,
+        ogTitle: data.ogTitle?.trim() || null,
+        ogDescription: data.ogDescription?.trim() || null,
+        ogImageUrl: data.ogImageUrl?.trim() || null,
+        imageAlt: data.imageAlt?.trim() || null,
+        sourceAttribution: data.sourceAttribution?.trim() || null,
+        imageCredit: data.imageCredit?.trim() || null,
+        isSponsored: data.isSponsored ?? false,
+        sponsorName: data.isSponsored ? (data.sponsorName?.trim() || null) : null,
+        sponsorDisclosure: data.isSponsored ? (data.sponsorDisclosure?.trim() || null) : null,
         status: data.status,
         publishedAt: publishedAt,
+        scheduledPublishAt,
+        scheduledAt,
+        scheduledById,
+        scheduledByEmail,
+        publishLockUntil: null,
+        publishError: null,
         isFeatured: data.isFeatured ?? false,
         isTopStory: data.isTopStory ?? false,
         topStoryOrder: data.topStoryOrder ?? 0,
@@ -137,28 +191,36 @@ export async function POST(req: Request) {
         tagIds: tagIds,
       },
       include: {
-        category: true,
+        category: {
+          include: { parent: true },
+        },
+        author: {
+          select: { slug: true },
+        },
       },
     });
 
-    // Revalidate public caches if published
+    // Revalidate public caches only if published immediately (scheduled/draft stay hidden)
     if (isPublished) {
-      try {
-        revalidatePath("/");
-        if (newArticle.category?.slug) {
-          revalidatePath(`/${newArticle.category.slug}`);
-        }
-        revalidatePath(`/article/${newArticle.slug}`);
-      } catch (err) {
-        console.error("[REVALIDATE_ERROR]", err);
-      }
+      revalidatePublicArticlePaths({
+        slug: newArticle.slug,
+        categorySlug: newArticle.category?.slug,
+        parentCategorySlug: newArticle.category?.parent?.slug,
+        authorSlug: newArticle.author?.slug,
+      });
     }
+
+    const message = isPublished
+      ? "Article published successfully."
+      : isScheduled
+        ? "Article scheduled for publication."
+        : "Article saved as draft.";
 
     return NextResponse.json(
       {
         success: true,
         article: newArticle,
-        message: isPublished ? "Article published successfully." : "Article saved as draft.",
+        message,
       },
       { status: 201 }
     );

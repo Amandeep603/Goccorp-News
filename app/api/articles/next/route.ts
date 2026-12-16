@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import { getPublicArticleWhere } from "@/lib/visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +34,7 @@ export async function GET(request: NextRequest) {
 
     const effectiveCategoryId = categoryId || referenceArticle?.categoryId;
     const referenceDate = referenceArticle?.publishedAt || new Date();
+    const publicWhere = getPublicArticleWhere();
 
     let nextArticle = null;
 
@@ -40,7 +42,7 @@ export async function GET(request: NextRequest) {
     if (effectiveCategoryId) {
       nextArticle = await prisma.article.findFirst({
         where: {
-          status: "published",
+          ...publicWhere,
           slug: { notIn: excludedSlugs },
           categoryId: effectiveCategoryId,
           publishedAt: {
@@ -62,7 +64,7 @@ export async function GET(request: NextRequest) {
       if (!nextArticle) {
         nextArticle = await prisma.article.findFirst({
           where: {
-            status: "published",
+            ...publicWhere,
             slug: { notIn: excludedSlugs },
             categoryId: effectiveCategoryId,
           },
@@ -83,7 +85,7 @@ export async function GET(request: NextRequest) {
     if (!nextArticle) {
       nextArticle = await prisma.article.findFirst({
         where: {
-          status: "published",
+          ...publicWhere,
           slug: { notIn: excludedSlugs },
           publishedAt: {
             lt: referenceDate,
@@ -104,7 +106,7 @@ export async function GET(request: NextRequest) {
       if (!nextArticle) {
         nextArticle = await prisma.article.findFirst({
           where: {
-            status: "published",
+            ...publicWhere,
             slug: { notIn: excludedSlugs },
           },
           include: {
@@ -140,7 +142,7 @@ export async function GET(request: NextRequest) {
       relatedCategoryIds.length > 0
         ? await prisma.article.findMany({
             where: {
-              status: "published",
+              ...publicWhere,
               id: { not: nextArticle.id },
               categoryId: { in: relatedCategoryIds },
             },

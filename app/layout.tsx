@@ -6,6 +6,8 @@ import Footer from "@/components/public/Footer";
 import GoogleTranslate from "@/components/public/GoogleTranslate";
 import GoogleAnalyticsConsent from "@/components/analytics/GoogleAnalyticsConsent";
 import CloudflareWebAnalytics from "@/components/analytics/CloudflareWebAnalytics";
+import AdSenseScript from "@/components/ads/AdSenseScript";
+import { getPublicAdSenseConfig, shouldExposeAdSenseVerificationMeta } from "@/lib/adsense";
 import { getBaseUrl, SITE_NAME, DEFAULT_SITE_TITLE, DEFAULT_SITE_DESCRIPTION, DEFAULT_OG_IMAGE } from "@/lib/seo";
 import { getNavbarCategories } from "@/lib/categories";
 
@@ -32,6 +34,38 @@ export const metadata: Metadata = {
   authors: [{ name: SITE_NAME }],
   creator: SITE_NAME,
   publisher: SITE_NAME,
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-video-preview": -1,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+    },
+  },
+  alternates: {
+    types: {
+      "application/rss+xml": [
+        { url: "/rss.xml", title: "GovCorp News RSS Feed" },
+      ],
+    },
+  },
+  ...(process.env.GOOGLE_SITE_VERIFICATION?.trim()
+    ? {
+        verification: {
+          google: process.env.GOOGLE_SITE_VERIFICATION.trim(),
+        },
+      }
+    : {}),
+  ...(shouldExposeAdSenseVerificationMeta(process.env.NEXT_PUBLIC_ADSENSE_CLIENT_ID)
+    ? {
+        other: {
+          "google-adsense-account": process.env.NEXT_PUBLIC_ADSENSE_CLIENT_ID!.trim(),
+        },
+      }
+    : {}),
   openGraph: {
     title: DEFAULT_SITE_TITLE,
     description: DEFAULT_SITE_DESCRIPTION,
@@ -75,6 +109,7 @@ export default async function RootLayout({
   const initialNavItems = await getNavbarCategories();
   const gaMeasurementId = (process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID || "").trim();
   const cfAnalyticsToken = (process.env.NEXT_PUBLIC_CLOUDFLARE_ANALYTICS_TOKEN || "").trim();
+  const adConfig = getPublicAdSenseConfig();
 
   return (
     <html lang="en" className={`${inter.variable} ${playfair.variable}`} suppressHydrationWarning>
@@ -82,7 +117,15 @@ export default async function RootLayout({
         <Header initialNavItems={initialNavItems} />
         <div className="flex-1">{children}</div>
         <Footer />
-        <GoogleAnalyticsConsent measurementId={gaMeasurementId} />
+        <GoogleAnalyticsConsent
+          measurementId={gaMeasurementId}
+          googleCmpEnabled={adConfig.cmpEnabled}
+        />
+        <AdSenseScript
+          clientId={adConfig.clientId}
+          adsEnabled={adConfig.adsEnabled}
+          verificationScriptEnabled={adConfig.verificationScriptEnabled}
+        />
         <CloudflareWebAnalytics token={cfAnalyticsToken} />
         <GoogleTranslate />
       </body>

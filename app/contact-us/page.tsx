@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import {
   Mail,
   Newspaper,
@@ -17,6 +18,7 @@ import {
   OFFICIAL_LINKEDIN_URL,
   CANONICAL_PRODUCTION_URL,
   getContactPageStructuredData,
+  serializeJsonLd,
 } from "@/lib/seo";
 
 const PAGE_TITLE = "Contact Us";
@@ -60,7 +62,7 @@ export default function ContactUsPage() {
     <div className="w-full bg-background min-h-screen pb-16 font-sans">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
       />
 
       <PageBreadcrumbs
@@ -162,7 +164,12 @@ export default function ContactUsPage() {
                 <p>
                   Interested in advertising, brand visibility or exploring a partnership with GovCorp News?
                 </p>
-                <p>Reach out to us to discuss potential opportunities.</p>
+                <p>Reach out to us to discuss potential opportunities. Commercial and sponsored placements follow our{" "}
+                  <Link href="/advertising-disclosure" className="text-navy font-medium underline decoration-saffron/60 underline-offset-2 hover:text-saffron transition-colors">
+                    Advertising and Sponsorship Disclosure
+                  </Link>
+                  .
+                </p>
                 <p className="text-xs sm:text-sm font-medium text-navy pt-1">
                   Email:{" "}
                   <a
@@ -185,7 +192,11 @@ export default function ContactUsPage() {
               </div>
               <div className="space-y-2 text-sm text-gray-700 leading-relaxed">
                 <p>
-                  We welcome reader feedback, suggestions, corrections and general enquiries. Your inputs help us improve our coverage and serve our readers better.
+                  We welcome reader feedback, suggestions, corrections and general enquiries. Your inputs help us improve our coverage and serve our readers better. See our{" "}
+                  <Link href="/corrections-policy" className="text-navy font-medium underline decoration-saffron/60 underline-offset-2 hover:text-saffron transition-colors">
+                    Corrections Policy
+                  </Link>{" "}
+                  for factual review requests.
                 </p>
                 <p className="text-xs sm:text-sm font-medium text-navy pt-1">
                   Email:{" "}

@@ -43,17 +43,30 @@ async function testSeo() {
     console.log(`JSON-LD SCRIPTS FOUND: ${jsonLdMatches.length}`);
     for (let i = 0; i < jsonLdMatches.length; i++) {
       try {
-        const parsed = JSON.parse(jsonLdMatches[i][1]);
-        const types = parsed["@type"] || (parsed["@graph"] ? parsed["@graph"].map((g: any) => g["@type"]).join(", ") : "Unknown");
+        interface JsonLdGraphNode {
+          "@type"?: string;
+          headline?: string;
+          author?: unknown;
+          publisher?: { name?: string };
+          datePublished?: string;
+          dateModified?: string;
+          image?: unknown;
+        }
+        const parsed = JSON.parse(jsonLdMatches[i][1]) as JsonLdGraphNode & {
+          "@graph"?: JsonLdGraphNode[];
+        };
+        const types = parsed["@type"] || (parsed["@graph"] ? parsed["@graph"].map((g) => g["@type"]).join(", ") : "Unknown");
         console.log(`  [Script ${i + 1}] Types: ${types}`);
-        if (parsed["@type"] === "NewsArticle" || (parsed["@graph"] && parsed["@graph"].some((g: any) => g["@type"] === "NewsArticle"))) {
-          const articleObj = parsed["@type"] === "NewsArticle" ? parsed : parsed["@graph"].find((g: any) => g["@type"] === "NewsArticle");
-          console.log(`    Headline: ${articleObj.headline}`);
-          console.log(`    Author: ${JSON.stringify(articleObj.author)}`);
-          console.log(`    Publisher: ${articleObj.publisher?.name}`);
-          console.log(`    DatePublished: ${articleObj.datePublished}`);
-          console.log(`    DateModified: ${articleObj.dateModified}`);
-          console.log(`    Image: ${JSON.stringify(articleObj.image)}`);
+        if (parsed["@type"] === "NewsArticle" || (parsed["@graph"] && parsed["@graph"].some((g) => g["@type"] === "NewsArticle"))) {
+          const articleObj = parsed["@type"] === "NewsArticle" ? parsed : parsed["@graph"]?.find((g) => g["@type"] === "NewsArticle");
+          if (articleObj) {
+            console.log(`    Headline: ${articleObj.headline}`);
+            console.log(`    Author: ${JSON.stringify(articleObj.author)}`);
+            console.log(`    Publisher: ${articleObj.publisher?.name}`);
+            console.log(`    DatePublished: ${articleObj.datePublished}`);
+            console.log(`    DateModified: ${articleObj.dateModified}`);
+            console.log(`    Image: ${JSON.stringify(articleObj.image)}`);
+          }
         }
       } catch (err) {
         console.error("  JSON-LD parse error:", err);

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { validateAdminSession } from "@/lib/auth";
-import { buildEnquiryWhereClause } from "../route";
+import { buildEnquiryWhereClause } from "@/lib/contactEnquiryQuery";
 import {
   ENQUIRY_STATUS_LABELS,
   ENQUIRY_TYPE_LABELS,

@@ -13,6 +13,14 @@ type ContentSegment =
   | { type: "html"; content: string }
   | { type: "embed"; platform: SocialPlatform; url: string };
 
+function wrapResponsiveTables(html: string): string {
+  if (!html || !html.toLowerCase().includes("<table")) return html;
+  return html.replace(
+    /<table\b[\s\S]*?<\/table>/gi,
+    (tableMatch) => `<div class="govcorp-table-scroll">${tableMatch}</div>`
+  );
+}
+
 export default function ArticleContentRenderer({
   content,
   isHindi = false,
@@ -113,8 +121,8 @@ export default function ArticleContentRenderer({
         return (
           <div
             key={`html-${idx}`}
-            className="space-y-4"
-            dangerouslySetInnerHTML={{ __html: seg.content }}
+            className="space-y-4 min-w-0"
+            dangerouslySetInnerHTML={{ __html: wrapResponsiveTables(seg.content) }}
           />
         );
       })}

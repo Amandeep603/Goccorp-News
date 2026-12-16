@@ -1,5 +1,7 @@
 import { z } from "zod";
 import sanitizeHtml from "sanitize-html";
+import { validateImageUrlInput, validateSafeHref } from "@/lib/urlSafety";
+import { validateCanonicalOverride } from "@/lib/seo";
 
 export const articleSchema = z.object({
   title: z.string().min(2, "Title must be at least 2 characters").max(300, "Title is too long"),
@@ -13,12 +15,77 @@ export const articleSchema = z.object({
   summaryHi: z.string().optional().nullable(),
   content: z.string().min(10, "Content must be at least 10 characters"),
   contentHi: z.string().optional().nullable(),
-  imageUrl: z.string().optional().nullable(),
-  status: z.enum(["draft", "published"]).default("draft"),
+  imageUrl: z
+    .string()
+    .optional()
+    .nullable()
+    .superRefine((val, ctx) => {
+      if (!val || !val.trim()) return;
+      const check = validateImageUrlInput(val);
+      if (!check.valid) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: check.error || "Invalid featured image URL.",
+        });
+      }
+    }),
+  seoTitle: z.string().max(120, "SEO title must be 120 characters or fewer").optional().nullable(),
+  seoDescription: z
+    .string()
+    .max(320, "Meta description must be 320 characters or fewer")
+    .optional()
+    .nullable(),
+  focusKeyword: z.string().max(100, "Focus keyword is too long").optional().nullable(),
+  canonicalUrl: z
+    .string()
+    .max(500, "Canonical URL is too long")
+    .optional()
+    .nullable()
+    .superRefine((val, ctx) => {
+      if (!val || !val.trim()) return;
+      const check = validateCanonicalOverride(val);
+      if (!check.valid) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: check.error || "Invalid canonical URL.",
+        });
+      }
+    }),
+  ogTitle: z.string().max(120, "Social title must be 120 characters or fewer").optional().nullable(),
+  ogDescription: z
+    .string()
+    .max(320, "Social description must be 320 characters or fewer")
+    .optional()
+    .nullable(),
+  ogImageUrl: z
+    .string()
+    .max(2000, "Social image URL is too long")
+    .optional()
+    .nullable()
+    .superRefine((val, ctx) => {
+      if (!val || !val.trim()) return;
+      const check = validateImageUrlInput(val);
+      if (!check.valid) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: check.error || "Invalid social image URL.",
+        });
+      }
+    }),
+  imageAlt: z.string().max(300, "Image alt text must be 300 characters or fewer").optional().nullable(),
+  sourceAttribution: z.string().max(300, "Source attribution must be 300 characters or fewer").optional().nullable(),
+  imageCredit: z.string().max(200, "Image credit must be 200 characters or fewer").optional().nullable(),
+  isSponsored: z.boolean().default(false),
+  sponsorName: z.string().max(200, "Sponsor name must be 200 characters or fewer").optional().nullable(),
+  sponsorDisclosure: z.string().max(500, "Sponsor disclosure must be 500 characters or fewer").optional().nullable(),
+  status: z.enum(["draft", "scheduled", "published"]).default("draft"),
+  scheduledPublishAt: z.string().optional().nullable(),
+  scheduledDateIst: z.string().optional().nullable(),
+  scheduledTimeIst: z.string().optional().nullable(),
   categoryId: z.string().optional().nullable(),
   companyId: z.string().optional().nullable(),
   authorId: z.string().optional().nullable(),
-  tags: z.array(z.string()).default([]),
+  tags: z.array(z.string().max(60, "Tag name is too long")).max(50, "Too many tags").default([]),
   isFeatured: z.boolean().default(false),
   isTopStory: z.boolean().default(false),
   topStoryOrder: z.number().int().optional().default(0),
@@ -26,12 +93,13 @@ export const articleSchema = z.object({
 
 export type ArticleFormData = z.infer<typeof articleSchema>;
 
+const ALLOWED_TEXT_ALIGN = [/^left$/, /^right$/, /^center$/, /^justify$/];
+
 export function sanitizeArticleContent(rawHtml: string): string {
   if (!rawHtml) return "";
 
   return sanitizeHtml(rawHtml, {
     allowedTags: [
-      "h1",
       "h2",
       "h3",
       "h4",
@@ -48,16 +116,24 @@ export function sanitizeArticleContent(rawHtml: string): string {
       "i",
       "strong",
       "em",
+      "s",
+      "del",
       "strike",
       "u",
       "code",
       "hr",
       "br",
       "div",
+      "section",
+      "figure",
+      "figcaption",
       "table",
       "thead",
-      "caption",
       "tbody",
+      "tfoot",
+      "colgroup",
+      "col",
+      "caption",
       "tr",
       "th",
       "td",
@@ -66,18 +142,54 @@ export function sanitizeArticleContent(rawHtml: string): string {
       "span",
       "iframe",
     ],
+    disallowedTagsMode: "discard",
     allowedAttributes: {
       a: ["href", "name", "target", "rel", "title", "class"],
-      img: ["src", "srcset", "alt", "title", "width", "height", "loading", "class"],
+      img: [
+        "src",
+        "srcset",
+        "alt",
+        "title",
+        "width",
+        "height",
+        "loading",
+        "class",
+        "data-align",
+        "data-size",
+        "data-credit",
+        "data-caption",
+      ],
+      figure: [
+        "class",
+        "data-editorial-image",
+        "data-align",
+        "data-size",
+        "data-credit",
+        "data-caption",
+      ],
+      figcaption: ["class", "data-credit"],
       span: ["class", "style"],
       p: ["class", "style"],
-      div: ["class", "data-social-embed", "data-platform", "data-url", "style"],
-      h1: ["class", "style"],
+      div: [
+        "class",
+        "data-social-embed",
+        "data-platform",
+        "data-url",
+        "data-editorial-block",
+        "style",
+      ],
+      section: ["class", "data-editorial-block"],
       h2: ["class", "style"],
       h3: ["class", "style"],
       h4: ["class", "style"],
       h5: ["class", "style"],
       h6: ["class", "style"],
+      li: ["class", "style"],
+      table: ["class"],
+      colgroup: ["span"],
+      col: ["span", "style"],
+      th: ["class", "colspan", "rowspan", "colwidth", "style"],
+      td: ["class", "colspan", "rowspan", "colwidth", "style"],
       blockquote: [
         "class",
         "style",
@@ -104,7 +216,21 @@ export function sanitizeArticleContent(rawHtml: string): string {
     },
     allowedStyles: {
       "*": {
-        "text-align": [/^left$/, /^right$/, /^center$/, /^justify$/],
+        "text-align": ALLOWED_TEXT_ALIGN,
+      },
+      col: {
+        width: [/^\d{1,4}(px|%|rem)$/],
+        "min-width": [/^\d{1,4}(px|%|rem)$/],
+      },
+      th: {
+        "text-align": ALLOWED_TEXT_ALIGN,
+        "min-width": [/^\d{1,4}(px|%|rem)$/],
+        width: [/^\d{1,4}(px|%|rem)$/],
+      },
+      td: {
+        "text-align": ALLOWED_TEXT_ALIGN,
+        "min-width": [/^\d{1,4}(px|%|rem)$/],
+        width: [/^\d{1,4}(px|%|rem)$/],
       },
     },
     allowedIframeHostnames: [
@@ -120,17 +246,66 @@ export function sanitizeArticleContent(rawHtml: string): string {
       "twitter.com",
       "x.com",
     ],
-    selfClosing: ["img", "br", "hr"],
+    selfClosing: ["img", "br", "hr", "col"],
     allowedSchemes: ["http", "https", "mailto"],
     allowedSchemesByTag: {
-      img: ["data", "http", "https"],
-      iframe: ["http", "https"],
+      // Disallow storing inline data:base64 blobs in newly saved article bodies
+      img: ["http", "https"],
+      iframe: ["https", "http"],
     },
     transformTags: {
-      a: sanitizeHtml.simpleTransform("a", {
-        target: "_blank",
-        rel: "noopener noreferrer",
-      }),
+      // Guarantee a single primary H1 on public article pages by demoting pasted H1 headings
+      h1: "h2",
+      a: (_tagName, attribs) => {
+        const hrefCheck = attribs.href ? validateSafeHref(attribs.href) : { valid: false };
+        if (!hrefCheck.valid || !hrefCheck.url) {
+          const fallbackAttribs: sanitizeHtml.Attributes = {};
+          if (attribs.class) fallbackAttribs.class = attribs.class;
+          return {
+            tagName: "span",
+            attribs: fallbackAttribs,
+          };
+        }
+        const safeAttribs: sanitizeHtml.Attributes = {
+          ...attribs,
+          href: hrefCheck.url,
+          target: "_blank",
+          rel: "noopener noreferrer",
+        };
+        return {
+          tagName: "a",
+          attribs: safeAttribs,
+        };
+      },
+      img: (tagName, attribs) => {
+        const imgCheck = attribs.src ? validateImageUrlInput(attribs.src) : { valid: false };
+        if (!imgCheck.valid || !imgCheck.url) {
+          // Strip unsafe/SSRF/base64 image source
+          const nextAttribs = { ...attribs };
+          delete nextAttribs.src;
+          delete nextAttribs.srcset;
+          return { tagName, attribs: nextAttribs };
+        }
+        return {
+          tagName,
+          attribs: {
+            ...attribs,
+            src: imgCheck.url,
+            loading: attribs.loading || "lazy",
+          },
+        };
+      },
+    },
+    exclusiveFilter: (frame) => {
+      // Discard empty <img> tags whose unsafe src was stripped
+      if (frame.tag === "img" && !frame.attribs.src) {
+        return true;
+      }
+      // Discard unsafe/empty <iframe> tags lacking an allowlisted src
+      if (frame.tag === "iframe" && !frame.attribs.src) {
+        return true;
+      }
+      return false;
     },
   });
 }

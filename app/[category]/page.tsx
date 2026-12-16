@@ -2,13 +2,17 @@ import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
 import { Metadata } from "next";
 import prisma from "@/lib/prisma";
+import { getPublicArticleWhere } from "@/lib/visibility";
 import ArticleCard from "@/components/public/ArticleCard";
+import AdSlot from "@/components/ads/AdSlot";
+import { getPublicAdSenseConfig } from "@/lib/adsense";
 import {
   getBaseUrl,
   SITE_NAME,
   DEFAULT_OG_IMAGE,
   getOrganizationNode,
   buildBreadcrumbList,
+  serializeJsonLd,
 } from "@/lib/seo";
 
 export const revalidate = 300;
@@ -62,6 +66,7 @@ export async function generateMetadata({
     alternates: {
       canonical: canonicalUrl,
     },
+    ...(pageNum > 50 ? { robots: { index: false, follow: true } } : {}),
     openGraph: {
       title: `${title} | ${SITE_NAME}`,
       description,
@@ -120,12 +125,19 @@ export default async function CategoryPage({
   }
 
   const category = categoryFromDb;
+  const baseCanonicalPath = category.parent
+    ? `/${category.parent.slug}/${category.slug}`
+    : `/${category.slug}`;
+
+  if (rawPage === "1") {
+    permanentRedirect(baseCanonicalPath);
+  }
 
   // Include parent category ID and any child subcategory IDs
   const targetCategoryIds = [category.id, ...category.children.map((c) => c.id)];
 
   const whereClause = {
-    status: "published",
+    ...getPublicArticleWhere(),
     categoryId: { in: targetCategoryIds },
   };
 
@@ -162,6 +174,7 @@ export default async function CategoryPage({
   });
 
   const baseUrl = getBaseUrl();
+  const adConfig = getPublicAdSenseConfig();
   const canonicalPath = category.parent ? `/${category.parent.slug}/${category.slug}` : `/${category.slug}`;
   const canonicalUrl = `${baseUrl}${canonicalPath}`;
 
@@ -200,7 +213,7 @@ export default async function CategoryPage({
       {/* Schema.org CollectionPage & BreadcrumbList JSON-LD */}
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(categoryJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(categoryJsonLd) }}
       />
 
       {/* Category Header Banner */}
@@ -316,6 +329,16 @@ export default async function CategoryPage({
               ))}
             </div>
 
+            {/* Optional Category Page Placement (renders only when ads active & meaningful article grid present) */}
+            {articles.length >= 4 && (
+              <AdSlot
+                placement="category"
+                clientId={adConfig.clientId}
+                adsEnabled={adConfig.adsEnabled}
+                slotId={adConfig.slots.category}
+              />
+            )}
+
             {/* Pagination Controls */}
             {totalPages > 1 && (
               <nav
@@ -326,7 +349,11 @@ export default async function CategoryPage({
                 <div>
                   {currentPage > 1 ? (
                     <Link
-                      href={`/${category.slug}?page=${currentPage - 1}`}
+                      href={
+                        currentPage === 2
+                          ? baseCanonicalPath
+                          : `${baseCanonicalPath}?page=${currentPage - 1}`
+                      }
                       className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-md text-navy bg-white border border-gray-300 hover:bg-gray-50 hover:border-navy transition-colors shadow-2xs"
                     >
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -359,7 +386,11 @@ export default async function CategoryPage({
                     ) : (
                       <Link
                         key={pageNum}
-                        href={`/${category.slug}?page=${pageNum}`}
+                        href={
+                          pageNum === 1
+                            ? baseCanonicalPath
+                            : `${baseCanonicalPath}?page=${pageNum}`
+                        }
                         className="w-9 h-9 flex items-center justify-center text-sm font-medium rounded-md text-gray-700 bg-white border border-gray-200 hover:bg-gray-50 hover:border-navy hover:text-navy transition-colors"
                       >
                         {pageNum}
@@ -372,7 +403,7 @@ export default async function CategoryPage({
                 <div>
                   {currentPage < totalPages ? (
                     <Link
-                      href={`/${category.slug}?page=${currentPage + 1}`}
+                      href={`${baseCanonicalPath}?page=${currentPage + 1}`}
                       className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-md text-navy bg-white border border-gray-300 hover:bg-gray-50 hover:border-navy transition-colors shadow-2xs"
                     >
                       <span>Next</span>

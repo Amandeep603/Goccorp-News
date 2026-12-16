@@ -64,7 +64,7 @@ export function getCompanyRatnaBadge(
     | null
 ) {
   if (!company || typeof company === "string") return null;
-  const raw = ((company as any).type || company.sector || "").toLowerCase();
+  const raw = (company.type || company.sector || "").toLowerCase();
   if (raw.includes("maharatna")) {
     return {
       label: "MAHARATNA",
@@ -103,26 +103,22 @@ export default function ArticleCard({
       ? article.author
       : article.author?.name || "Editorial Staff";
 
+  const dateSource = article.publishedAt || article.createdAt;
   const displayDate =
     article.date ||
-    (article.publishedAt
-      ? new Date(article.publishedAt).toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      })
-      : new Date(article.createdAt || Date.now()).toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      }));
+    (dateSource
+      ? new Date(dateSource).toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        })
+      : "");
 
   const isHi = lang === "hi";
   const displayTitle = isHi && article.titleHi?.trim() ? article.titleHi : article.title;
   const displayExcerpt = isHi && article.summaryHi?.trim()
     ? article.summaryHi
     : (article.summary || article.excerpt || "");
-  const hasValidImage = Boolean(article.imageUrl && article.imageUrl.trim() !== "");
   const ratnaBadge = getCompanyRatnaBadge(article.company);
 
   return (

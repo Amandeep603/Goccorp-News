@@ -43,7 +43,7 @@ export async function POST(req: Request) {
 
     const body = await req.json();
     const { name, parentId } = body;
-    let slug = body.slug ? generateSlug(body.slug) : "";
+    const slug = body.slug ? generateSlug(body.slug) : "";
 
     if (!name || name.trim().length < 2) {
       return NextResponse.json(

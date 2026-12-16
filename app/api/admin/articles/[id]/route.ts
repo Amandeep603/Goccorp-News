@@ -1,8 +1,15 @@
 import { NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
 import { articleSchema, sanitizeArticleContent, generateSlug } from "@/lib/validations/article";
 import { validateAdminSession } from "@/lib/auth";
+import {
+  clearPublishedFeaturedConflicts,
+  revalidatePublicArticlePaths,
+} from "@/lib/publisher";
+import {
+  resolveScheduleUtcFromInput,
+  validateScheduledPublishAt,
+} from "@/lib/scheduling";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -40,13 +47,16 @@ export async function GET(req: Request, { params }: RouteParams) {
 
 export async function PUT(req: Request, { params }: RouteParams) {
   try {
-    const { authorized, errorResponse } = await validateAdminSession();
+    const { authorized, errorResponse, session } = await validateAdminSession();
     if (!authorized) return errorResponse!;
 
     const { id } = await params;
     const existingArticle = await prisma.article.findUnique({
       where: { id },
-      include: { category: true },
+      include: {
+        category: { include: { parent: true } },
+        author: { select: { slug: true } },
+      },
     });
 
     if (!existingArticle) {
@@ -108,16 +118,50 @@ export async function PUT(req: Request, { params }: RouteParams) {
     }
 
     const isNowPublished = data.status === "published";
+    const isNowScheduled = data.status === "scheduled";
     const wasPublished = existingArticle.status === "published";
+
+    let scheduledPublishAt: Date | null = null;
+    let scheduledAt: Date | null = existingArticle.scheduledAt || null;
+    let scheduledById: string | null = existingArticle.scheduledById || null;
+    let scheduledByEmail: string | null = existingArticle.scheduledByEmail || null;
+
+    if (isNowScheduled) {
+      const resolved = resolveScheduleUtcFromInput({
+        scheduledPublishAt: data.scheduledPublishAt,
+        scheduledDateIst: data.scheduledDateIst,
+        scheduledTimeIst: data.scheduledTimeIst,
+      });
+      const validation = validateScheduledPublishAt(resolved.date);
+      if (!validation.valid) {
+        return NextResponse.json(
+          {
+            error: resolved.error || validation.error,
+            details: { scheduledPublishAt: [resolved.error || validation.error] },
+          },
+          { status: 400 }
+        );
+      }
+      scheduledPublishAt = validation.date;
+      scheduledAt = new Date();
+      const rawUserId = (session?.user as { id?: string } | undefined)?.id;
+      scheduledById =
+        rawUserId && /^[a-fA-F0-9]{24}$/.test(rawUserId) ? rawUserId : null;
+      scheduledByEmail = session?.user?.email || null;
+    } else if (data.status === "draft") {
+      scheduledPublishAt = null;
+      scheduledAt = null;
+    }
+
     const publishedAt = isNowPublished
-      ? existingArticle.publishedAt || new Date()
+      ? wasPublished && existingArticle.publishedAt
+        ? existingArticle.publishedAt
+        : new Date()
       : null;
 
-    if (data.isFeatured) {
-      await prisma.article.updateMany({
-        where: { isFeatured: true, id: { not: id } },
-        data: { isFeatured: false },
-      });
+    // Clear other live featured articles ONLY if this article is published immediately
+    if (isNowPublished && data.isFeatured) {
+      await clearPublishedFeaturedConflicts(prisma, id);
     }
 
     const updatedArticle = await prisma.article.update({
@@ -130,9 +174,28 @@ export async function PUT(req: Request, { params }: RouteParams) {
         summaryHi: data.summaryHi || null,
         content: sanitizedHtml,
         contentHi: sanitizedHtmlHi,
-        imageUrl: data.imageUrl || null,
+        imageUrl: data.imageUrl?.trim() || null,
+        seoTitle: data.seoTitle?.trim() || null,
+        seoDescription: data.seoDescription?.trim() || null,
+        focusKeyword: data.focusKeyword?.trim() || null,
+        canonicalUrl: data.canonicalUrl?.trim() || null,
+        ogTitle: data.ogTitle?.trim() || null,
+        ogDescription: data.ogDescription?.trim() || null,
+        ogImageUrl: data.ogImageUrl?.trim() || null,
+        imageAlt: data.imageAlt?.trim() || null,
+        sourceAttribution: data.sourceAttribution?.trim() || null,
+        imageCredit: data.imageCredit?.trim() || null,
+        isSponsored: data.isSponsored ?? false,
+        sponsorName: data.isSponsored ? (data.sponsorName?.trim() || null) : null,
+        sponsorDisclosure: data.isSponsored ? (data.sponsorDisclosure?.trim() || null) : null,
         status: data.status,
         publishedAt: publishedAt,
+        scheduledPublishAt,
+        scheduledAt,
+        scheduledById,
+        scheduledByEmail,
+        publishLockUntil: null,
+        publishError: null,
         isFeatured: data.isFeatured ?? false,
         isTopStory: data.isTopStory ?? false,
         topStoryOrder: data.topStoryOrder ?? 0,
@@ -142,32 +205,51 @@ export async function PUT(req: Request, { params }: RouteParams) {
         tagIds: tagIds,
       },
       include: {
-        category: true,
+        category: { include: { parent: true } },
+        company: { select: { slug: true } },
+        author: { select: { slug: true } },
       },
     });
 
-    // Revalidate relevant pages
-    try {
-      revalidatePath("/");
-      revalidatePath("/top-stories");
-      if (existingArticle.category?.slug) {
-        revalidatePath(`/${existingArticle.category.slug}`);
-      }
-      if (updatedArticle.category?.slug && updatedArticle.category.slug !== existingArticle.category?.slug) {
-        revalidatePath(`/${updatedArticle.category.slug}`);
-      }
-      revalidatePath(`/article/${existingArticle.slug}`);
-      if (updatedArticle.slug !== existingArticle.slug) {
-        revalidatePath(`/article/${updatedArticle.slug}`);
-      }
-    } catch (err) {
-      console.error("[REVALIDATE_ERROR]", err);
+    // Record permanent redirect mapping when an article's slug is intentionally changed
+    if (data.slug !== existingArticle.slug) {
+      await prisma.articleSlugRedirect.deleteMany({
+        where: { oldSlug: data.slug },
+      });
+      await prisma.articleSlugRedirect.upsert({
+        where: { oldSlug: existingArticle.slug },
+        update: { articleId: id },
+        create: { oldSlug: existingArticle.slug, articleId: id },
+      });
     }
+
+    if (wasPublished || isNowPublished) {
+      revalidatePublicArticlePaths([
+        {
+          slug: existingArticle.slug,
+          categorySlug: existingArticle.category?.slug,
+          parentCategorySlug: existingArticle.category?.parent?.slug,
+          authorSlug: existingArticle.author?.slug,
+        },
+        {
+          slug: updatedArticle.slug,
+          categorySlug: updatedArticle.category?.slug,
+          parentCategorySlug: updatedArticle.category?.parent?.slug,
+          authorSlug: updatedArticle.author?.slug,
+        },
+      ]);
+    }
+
+    const message = isNowPublished
+      ? "Article published successfully."
+      : isNowScheduled
+        ? "Article scheduled for publication."
+        : "Article saved as draft.";
 
     return NextResponse.json({
       success: true,
       article: updatedArticle,
-      message: isNowPublished ? "Article published successfully." : "Article saved as draft.",
+      message,
     });
   } catch (error) {
     console.error("[API_UPDATE_ARTICLE_ERROR]", error);
@@ -186,26 +268,31 @@ export async function DELETE(req: Request, { params }: RouteParams) {
     const { id } = await params;
     const articleToDelete = await prisma.article.findUnique({
       where: { id },
-      include: { category: true },
+      include: {
+        category: { include: { parent: true } },
+        author: { select: { slug: true } },
+      },
     });
 
     if (!articleToDelete) {
       return NextResponse.json({ error: "Article not found" }, { status: 404 });
     }
 
+    await prisma.articleSlugRedirect.deleteMany({
+      where: { articleId: id },
+    });
+
     await prisma.article.delete({
       where: { id },
     });
 
-    // Revalidate paths
-    try {
-      revalidatePath("/");
-      if (articleToDelete.category?.slug) {
-        revalidatePath(`/${articleToDelete.category.slug}`);
-      }
-      revalidatePath(`/article/${articleToDelete.slug}`);
-    } catch (err) {
-      console.error("[REVALIDATE_ERROR]", err);
+    if (articleToDelete.status === "published") {
+      revalidatePublicArticlePaths({
+        slug: articleToDelete.slug,
+        categorySlug: articleToDelete.category?.slug,
+        parentCategorySlug: articleToDelete.category?.parent?.slug,
+        authorSlug: articleToDelete.author?.slug,
+      });
     }
 
     return NextResponse.json({

@@ -161,7 +161,15 @@ export default function TermsOfUsePage() {
             Readers are advised to independently verify important information before making financial, business, legal or other decisions based on content published on this website.
           </p>
           <p>
-            GovCorp News reserves editorial discretion over the selection, modification, publication and removal of content.
+            GovCorp News reserves editorial discretion over the selection, modification, publication and removal of content. For full details, see our{" "}
+            <Link href="/editorial-policy" className={linkClass}>
+              Editorial Policy
+            </Link>{" "}
+            and{" "}
+            <Link href="/disclaimer" className={linkClass}>
+              Disclaimer
+            </Link>
+            .
           </p>
         </div>
       </section>
@@ -245,7 +253,11 @@ export default function TermsOfUsePage() {
             We will review legitimate requests and determine whether a correction, clarification, update or removal is appropriate.
           </p>
           <p>
-            GovCorp News reserves the right to make editorial decisions in accordance with applicable laws and journalistic standards.
+            GovCorp News reserves the right to make editorial decisions in accordance with applicable laws and journalistic standards, as further explained in our{" "}
+            <Link href="/corrections-policy" className={linkClass}>
+              Corrections Policy
+            </Link>
+            .
           </p>
         </div>
       </section>
@@ -282,7 +294,11 @@ export default function TermsOfUsePage() {
             The presence of an advertisement does not necessarily constitute an endorsement or recommendation by GovCorp News of the advertised product, service, company or organisation.
           </p>
           <p>
-            Any sponsored content, paid promotions or commercial collaborations, where published, should be appropriately identified.
+            Any sponsored content, paid promotions or commercial collaborations, where published, should be appropriately identified in accordance with our{" "}
+            <Link href="/advertising-disclosure" className={linkClass}>
+              Advertising and Sponsorship Disclosure
+            </Link>
+            .
           </p>
         </div>
       </section>

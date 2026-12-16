@@ -2,7 +2,12 @@ import { NextResponse } from "next/server";
 import path from "path";
 import crypto from "crypto";
 import { validateAdminSession } from "@/lib/auth";
-import { uploadBufferToCloudinary, isCloudinaryConfigured } from "@/lib/cloudinary";
+import prisma from "@/lib/prisma";
+import { inspectImageBuffer } from "@/lib/imageMetadata";
+import {
+  getMediaStorageStatus,
+  uploadEditorialImageBuffer,
+} from "@/lib/mediaStorage";
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
 const ALLOWED_MIME_TYPES = [
@@ -14,83 +19,131 @@ const ALLOWED_MIME_TYPES = [
   "image/avif",
 ];
 
+function sanitizeFilename(rawName: string, fallbackExt: string): string {
+  const base = path
+    .basename(rawName || "image", path.extname(rawName || ""))
+    .replace(/[^a-zA-Z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80);
+  return `${base || "image"}${fallbackExt}`;
+}
+
 export async function POST(req: Request) {
   try {
-    const { authorized, errorResponse } = await validateAdminSession();
+    const { authorized, errorResponse, session } = await validateAdminSession();
     if (!authorized) return errorResponse!;
 
-    if (!isCloudinaryConfigured()) {
+    const storage = getMediaStorageStatus();
+    if (!storage.configured) {
       return NextResponse.json(
-        { error: "Cloudinary is not configured. Please set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET." },
-        { status: 500 }
+        { error: storage.message || "Durable media storage is not configured." },
+        { status: 503 }
       );
     }
 
     const formData = await req.formData();
     const file = formData.get("file") as File | null;
+    const rawAlt = formData.get("altText");
+    const rawCaption = formData.get("caption");
+    const rawCredit = formData.get("credit");
 
     if (!file) {
-      return NextResponse.json(
-        { error: "No file uploaded." },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "No file uploaded." }, { status: 400 });
     }
 
-    if (!ALLOWED_MIME_TYPES.includes(file.type.toLowerCase())) {
+    if (file.type && !ALLOWED_MIME_TYPES.includes(file.type.toLowerCase())) {
       return NextResponse.json(
         { error: "Invalid file type. Only JPG, PNG, WEBP, GIF, and AVIF images are allowed." },
         { status: 400 }
       );
     }
 
-    if (file.size > MAX_FILE_SIZE) {
+    if (file.size <= 0 || file.size > MAX_FILE_SIZE) {
       return NextResponse.json(
-        { error: "File size exceeds the 5MB limit." },
+        { error: "File must be greater than 0 bytes and at most 5MB." },
         { status: 400 }
       );
     }
-
-    // Determine extension safely
-    const originalExt = path.extname(file.name).toLowerCase() || ".jpg";
-    const allowedExts = [".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"];
-    const ext = allowedExts.includes(originalExt) ? originalExt : ".jpg";
-
-    const uniqueId = crypto.randomUUID();
-    const uniqueName = `${uniqueId}${ext}`;
 
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
 
-    // Validate binary magic bytes to guarantee file is a genuine image
-    const isJpeg = buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
-    const isPng = buffer.length >= 8 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47;
-    const isGif = buffer.length >= 6 && buffer[0] === 0x47 && buffer[1] === 0x49 && buffer[2] === 0x46;
-    const isWebp = buffer.length >= 12 &&
-      buffer.toString("ascii", 0, 4) === "RIFF" &&
-      buffer.toString("ascii", 8, 12) === "WEBP";
-    const isAvif = buffer.length >= 12 &&
-      buffer.toString("ascii", 4, 8) === "ftyp" &&
-      (buffer.toString("ascii", 8, 12).includes("avif") || buffer.toString("ascii", 8, 12).includes("mif1"));
-
-    if (!isJpeg && !isPng && !isGif && !isWebp && !isAvif) {
+    const inspection = inspectImageBuffer(buffer);
+    if (!inspection.valid || !inspection.mimeType || !inspection.extension) {
       return NextResponse.json(
-        { error: "Invalid image format. File binary content does not match allowed image signatures." },
+        { error: inspection.error || "Invalid image file." },
         { status: 400 }
       );
     }
 
-    // Upload to Cloudinary
-    const uploadResult = await uploadBufferToCloudinary(buffer, uniqueId);
+    const uniqueId = crypto.randomUUID();
+    const displayFilename = sanitizeFilename(file.name, inspection.extension);
+    const uniqueName = `${uniqueId}${inspection.extension}`;
+
+    const uploaded = await uploadEditorialImageBuffer(buffer, uniqueId);
+
+    const altText =
+      typeof rawAlt === "string" && rawAlt.trim() ? rawAlt.trim().slice(0, 300) : null;
+    const caption =
+      typeof rawCaption === "string" && rawCaption.trim()
+        ? rawCaption.trim().slice(0, 500)
+        : null;
+    const credit =
+      typeof rawCredit === "string" && rawCredit.trim()
+        ? rawCredit.trim().slice(0, 200)
+        : null;
+
+    const rawUserId = (session?.user as { id?: string } | undefined)?.id;
+    const uploadedById =
+      rawUserId && /^[a-fA-F0-9]{24}$/.test(rawUserId) ? rawUserId : null;
+    const uploadedByEmail = session?.user?.email || null;
+
+    const asset = await prisma.mediaAsset.upsert({
+      where: { url: uploaded.url },
+      update: {
+        publicId: uploaded.publicId,
+        storageProvider: uploaded.provider,
+        filename: displayFilename,
+        mimeType: inspection.mimeType,
+        sizeBytes: uploaded.bytes || buffer.length,
+        width: uploaded.width ?? inspection.width ?? null,
+        height: uploaded.height ?? inspection.height ?? null,
+        altText,
+        caption,
+        credit,
+      },
+      create: {
+        url: uploaded.url,
+        publicId: uploaded.publicId,
+        storageProvider: uploaded.provider,
+        filename: displayFilename,
+        mimeType: inspection.mimeType,
+        sizeBytes: uploaded.bytes || buffer.length,
+        width: uploaded.width ?? inspection.width ?? null,
+        height: uploaded.height ?? inspection.height ?? null,
+        altText,
+        caption,
+        credit,
+        uploadedById,
+        uploadedByEmail,
+      },
+    });
 
     return NextResponse.json({
       success: true,
-      url: uploadResult.secure_url,
+      url: uploaded.url,
       filename: uniqueName,
+      asset,
     });
-  } catch (error: any) {
-    console.error("Upload handler error:", error);
+  } catch (error: unknown) {
+    console.error("Upload handler error:", error instanceof Error ? error.message : error);
     return NextResponse.json(
-      { error: error?.message || "Something went wrong while uploading the file." },
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : "Something went wrong while uploading the file.",
+      },
       { status: 500 }
     );
   }

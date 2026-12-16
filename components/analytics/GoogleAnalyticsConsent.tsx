@@ -9,6 +9,7 @@ import {
   clearGoogleAnalyticsCookies,
   CONSENT_CHANGE_EVENT,
   emptyStoreSubscribe,
+  evaluateTcfConsentSnapshot,
   getClientTrue,
   getServerConsentSnapshot,
   getServerFalse,
@@ -16,6 +17,7 @@ import {
   isExcludedAnalyticsPath,
   isValidGa4MeasurementId,
   OPEN_COOKIE_PREFERENCES_EVENT,
+  openCertifiedCmpPreferencesIfPresent,
   readStoredConsent,
   sanitizeAnalyticsReferrer,
   sanitizeAnalyticsTitle,
@@ -149,8 +151,10 @@ function PageViewTracker({
 
 export default function GoogleAnalyticsConsent({
   measurementId,
+  googleCmpEnabled = false,
 }: {
   measurementId: string;
+  googleCmpEnabled?: boolean;
 }) {
   const pathname = usePathname();
   const isExcludedRoute = isExcludedAnalyticsPath(pathname);
@@ -163,6 +167,7 @@ export default function GoogleAnalyticsConsent({
   );
 
   const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const [certifiedCmpActive, setCertifiedCmpActive] = useState(false);
 
   const gaRuntimeAllowed =
     isClient &&
@@ -176,13 +181,36 @@ export default function GoogleAnalyticsConsent({
   useEffect(() => {
     installAnalyticsTransportGuards();
     const openHandler = () => {
+      if (googleCmpEnabled && openCertifiedCmpPreferencesIfPresent()) {
+        return;
+      }
       setPreferencesOpen(true);
     };
     window.addEventListener(OPEN_COOKIE_PREFERENCES_EVENT, openHandler);
+
+    // Sync advertising consent strictly from a Google-certified / IAB TCF v2.2 CMP when loaded
+    if (typeof window.__tcfapi === "function") {
+      try {
+        window.__tcfapi("addEventListener", 2, (tcData, success) => {
+          if (!success || !tcData) return;
+          setCertifiedCmpActive(true);
+          const adSnapshot = evaluateTcfConsentSnapshot(tcData);
+          window.__govcorpCmpAdConsent = adSnapshot;
+          window.gtag?.("consent", "update", {
+            ad_storage: adSnapshot.adStorageGranted ? "granted" : "denied",
+            ad_user_data: adSnapshot.adUserDataGranted ? "granted" : "denied",
+            ad_personalization: adSnapshot.adPersonalizationGranted ? "granted" : "denied",
+          });
+        });
+      } catch {
+        // Ignore third-party TCF initialization issues gracefully
+      }
+    }
+
     return () => {
       window.removeEventListener(OPEN_COOKIE_PREFERENCES_EVENT, openHandler);
     };
-  }, []);
+  }, [googleCmpEnabled]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !isValidGa4MeasurementId(measurementId)) {
@@ -236,7 +264,10 @@ export default function GoogleAnalyticsConsent({
 
   const shouldInjectGtagScript =
     isClient && gaRuntimeAllowed && consentState === "granted";
-  const showBanner = isClient && (consentState === "unset" || preferencesOpen);
+  const showBanner =
+    isClient &&
+    !(googleCmpEnabled && certifiedCmpActive) &&
+    (consentState === "unset" || preferencesOpen);
 
   return (
     <>

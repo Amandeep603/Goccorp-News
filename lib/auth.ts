@@ -1,9 +1,19 @@
 import { getServerSession } from "next-auth/next";
 import { NextResponse } from "next/server";
-import { AuthOptions } from "next-auth";
+import { AuthOptions, type Session } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import prisma from "@/lib/prisma";
+import {
+  ALLOWED_ADMIN_ROLES as ADMIN_ROLE_LIST,
+  getConfiguredAuthSecret,
+  getRequiredAuthSecret,
+  isSecureSessionCookie,
+} from "@/lib/authConfig";
+
+export const ALLOWED_ADMIN_ROLES: string[] = [...ADMIN_ROLE_LIST];
+
+const secureCookies = isSecureSessionCookie();
 
 export const authOptions: AuthOptions = {
   providers: [
@@ -48,6 +58,20 @@ export const authOptions: AuthOptions = {
   session: {
     strategy: "jwt",
   },
+  useSecureCookies: secureCookies,
+  cookies: {
+    sessionToken: {
+      name: secureCookies
+        ? "__Secure-next-auth.session-token"
+        : "next-auth.session-token",
+      options: {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        secure: secureCookies,
+      },
+    },
+  },
   callbacks: {
     async jwt({ token, user }) {
       if (user) {
@@ -67,18 +91,16 @@ export const authOptions: AuthOptions = {
       return session;
     },
   },
-  secret: process.env.NEXTAUTH_SECRET,
+  secret: getConfiguredAuthSecret(),
   pages: {
     signIn: "/admin/login",
   },
 };
 
-export const ALLOWED_ADMIN_ROLES = ["super_admin", "admin", "editor"];
-
 export interface SessionValidationResult {
   authorized: boolean;
   errorResponse: NextResponse | null;
-  session: any;
+  session: Session | null;
 }
 
 /**
@@ -86,8 +108,9 @@ export interface SessionValidationResult {
  * Returns { authorized: true, session } or { authorized: false, errorResponse }.
  */
 export async function validateAdminSession(
-  allowedRoles: string[] = ALLOWED_ADMIN_ROLES
+  allowedRoles: readonly string[] = ALLOWED_ADMIN_ROLES
 ): Promise<SessionValidationResult> {
+  getRequiredAuthSecret();
   const session = await getServerSession(authOptions);
 
   if (!session || !session.user) {

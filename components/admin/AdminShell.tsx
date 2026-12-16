@@ -118,8 +118,8 @@ export default function AdminShell({ children, newEnquiryCount = 0 }: AdminShell
   const { data: session } = useSession();
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
-  // If on login page, render children without admin chrome
-  if (pathname === "/admin/login") {
+  // If on login or standalone preview page, render children without admin chrome
+  if (pathname === "/admin/login" || pathname.startsWith("/admin/preview")) {
     return <>{children}</>;
   }
 

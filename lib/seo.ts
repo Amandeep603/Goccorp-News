@@ -75,7 +75,8 @@ export function getOrganizationNode(baseUrl: string) {
         availableLanguage: ["English", "Hindi"],
       },
     ],
-    publishingPrinciples: `${baseUrl}/about-us`,
+    publishingPrinciples: `${baseUrl}/editorial-policy`,
+    correctionsPolicy: `${baseUrl}/corrections-policy`,
   };
 }
 
@@ -230,4 +231,92 @@ export function getCategoryCanonicalPath(category: {
     return `/${category.parent.slug}/${category.slug}`;
   }
   return `/${category.slug}`;
+}
+
+/**
+ * Safely serializes JSON-LD payloads for inline `<script type="application/ld+json">`
+ * tags, neutralizing `</script>` breakouts and Unicode line separators.
+ */
+export function serializeJsonLd(data: unknown): string {
+  return JSON.stringify(data)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
+/**
+ * Generates high-resolution 16:9, 4:3, and 1:1 image URLs for Google News & Discover
+ * when hosted on Cloudinary; otherwise returns the verified absolute URL.
+ */
+export function getNewsArticleImageVariants(absoluteImageUrl: string): string[] {
+  if (!absoluteImageUrl) return [getAbsoluteUrl(DEFAULT_OG_IMAGE)];
+
+  if (
+    absoluteImageUrl.startsWith("https://res.cloudinary.com/") &&
+    absoluteImageUrl.includes("/image/upload/")
+  ) {
+    const v16x9 = absoluteImageUrl.replace(
+      "/image/upload/",
+      "/image/upload/c_fill,g_auto,w_1600,h_900,f_auto,q_auto/"
+    );
+    const v4x3 = absoluteImageUrl.replace(
+      "/image/upload/",
+      "/image/upload/c_fill,g_auto,w_1200,h_900,f_auto,q_auto/"
+    );
+    const v1x1 = absoluteImageUrl.replace(
+      "/image/upload/",
+      "/image/upload/c_fill,g_auto,w_1200,h_1200,f_auto,q_auto/"
+    );
+    return Array.from(new Set([absoluteImageUrl, v16x9, v4x3, v1x1]));
+  }
+
+  return [absoluteImageUrl];
+}
+
+/**
+ * Validates optional editor-supplied canonical override URLs.
+ * Allows relative `/article/...` paths (normalized to production origin) or public `https://` URLs.
+ */
+export function validateCanonicalOverride(rawUrl: string | null | undefined): {
+  valid: boolean;
+  url?: string;
+  error?: string;
+} {
+  const trimmed = (rawUrl || "").trim();
+  if (!trimmed) return { valid: true, url: "" };
+
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+    if (trimmed.includes("..") || /[\s<>"'`]/.test(trimmed)) {
+      return { valid: false, error: "Canonical path contains invalid characters." };
+    }
+    return { valid: true, url: getAbsoluteUrl(trimmed) };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { valid: false, error: "Canonical URL must be a valid https:// URL or /path." };
+  }
+
+  if (parsed.protocol !== "https:") {
+    return { valid: false, error: "Canonical override URL must use https://." };
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (
+    host === "localhost" ||
+    host === "127.0.0.1" ||
+    host.startsWith("10.") ||
+    host.startsWith("192.168.") ||
+    host.startsWith("169.254.") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal")
+  ) {
+    return { valid: false, error: "Internal or localhost URLs are not allowed as canonical URLs." };
+  }
+
+  return { valid: true, url: parsed.toString() };
 }

@@ -1,6 +1,8 @@
-import { notFound } from "next/navigation";
+import { cache } from "react";
+import { notFound, permanentRedirect } from "next/navigation";
 import { Metadata } from "next";
 import prisma from "@/lib/prisma";
+import { getPublicArticleWhere, isArticlePubliclyVisible } from "@/lib/visibility";
 import InfiniteArticleFeed from "@/components/public/InfiniteArticleFeed";
 import {
   getBaseUrl,
@@ -9,6 +11,9 @@ import {
   DEFAULT_OG_IMAGE,
   getOrganizationNode,
   buildBreadcrumbList,
+  getNewsArticleImageVariants,
+  serializeJsonLd,
+  validateCanonicalOverride,
 } from "@/lib/seo";
 
 export const revalidate = 300;
@@ -17,19 +22,33 @@ interface ArticlePageProps {
   params: Promise<{ slug: string }>;
 }
 
+const getArticleBySlugForPage = cache(async (slug: string) => {
+  return prisma.article.findUnique({
+    where: { slug },
+    include: {
+      author: true,
+      category: {
+        include: { parent: true, children: true },
+      },
+      company: true,
+      tags: true,
+    },
+  });
+});
+
 export async function generateMetadata({
   params,
 }: ArticlePageProps): Promise<Metadata> {
   const { slug } = await params;
   const isHi = false;
 
-  const article = await prisma.article.findUnique({
-    where: { slug },
-    include: { category: true, author: true },
-  });
+  const article = await getArticleBySlugForPage(slug);
 
-  if (!article || article.status !== "published") {
-    notFound();
+  if (!article || !isArticlePubliclyVisible(article)) {
+    return {
+      title: "Page Not Found",
+      robots: { index: false, follow: false },
+    };
   }
 
   const isHindiSection = article.category?.slug === "hindi-news";
@@ -49,21 +68,43 @@ export async function generateMetadata({
     .slice(0, 160);
 
   const displaySummary = rawDescription || plainContentFallback;
+  const effectiveTitle = article.seoTitle?.trim() || displayTitle;
+  const effectiveDescription = article.seoDescription?.trim() || displaySummary;
+  const effectiveOgTitle = article.ogTitle?.trim() || effectiveTitle;
+  const effectiveOgDescription = article.ogDescription?.trim() || effectiveDescription;
 
-  const canonicalUrl = `/article/${article.slug}`;
-  const ogImageUrl = article.imageUrl
-    ? getAbsoluteUrl(article.imageUrl)
+  const selfCanonical = `/article/${article.slug}`;
+  const canonicalOverrideCheck = validateCanonicalOverride(article.canonicalUrl);
+  const canonicalUrl =
+    article.canonicalUrl?.trim() && canonicalOverrideCheck.valid && canonicalOverrideCheck.url
+      ? canonicalOverrideCheck.url
+      : selfCanonical;
+
+  const rawOgImg = article.ogImageUrl?.trim() || article.imageUrl?.trim();
+  const ogImageUrl = rawOgImg
+    ? getAbsoluteUrl(rawOgImg)
     : getAbsoluteUrl(DEFAULT_OG_IMAGE);
+  const ogImageAlt = article.imageAlt?.trim() || displayTitle;
 
   return {
-    title: displayTitle,
-    description: displaySummary,
+    title: effectiveTitle,
+    description: effectiveDescription,
     alternates: {
       canonical: canonicalUrl,
     },
+    robots: {
+      index: true,
+      follow: true,
+      googleBot: {
+        index: true,
+        follow: true,
+        "max-image-preview": "large",
+        "max-snippet": -1,
+      },
+    },
     openGraph: {
-      title: `${displayTitle} | ${SITE_NAME}`,
-      description: displaySummary,
+      title: `${effectiveOgTitle} | ${SITE_NAME}`,
+      description: effectiveOgDescription,
       url: canonicalUrl,
       siteName: SITE_NAME,
       type: "article",
@@ -76,15 +117,15 @@ export async function generateMetadata({
           url: ogImageUrl,
           width: 1200,
           height: 675,
-          alt: displayTitle,
+          alt: ogImageAlt,
         },
       ],
       locale: isHindiSection || isHi ? "hi_IN" : "en_IN",
     },
     twitter: {
       card: "summary_large_image",
-      title: displayTitle,
-      description: displaySummary,
+      title: effectiveOgTitle,
+      description: effectiveOgDescription,
       images: [ogImageUrl],
     },
   };
@@ -95,21 +136,27 @@ export default async function ArticlePage({ params }: ArticlePageProps) {
   const isHi = false;
   const lang = "en";
 
-  // 1. Fetch real article from database by slug
-  const article = await prisma.article.findUnique({
-    where: { slug },
-    include: {
-      author: true,
-      category: {
-        include: { parent: true, children: true },
-      },
-      company: true,
-      tags: true,
-    },
-  });
+  // 1. Fetch cached article from database by slug
+  const article = await getArticleBySlugForPage(slug);
 
-  // 2. If article does not exist or is a draft, return 404
-  if (!article || article.status !== "published") {
+  // 2. Handle intentional slug redirects or return 404 if missing/unpublished
+  if (!article) {
+    const slugRedirect = await prisma.articleSlugRedirect.findUnique({
+      where: { oldSlug: slug },
+    });
+    if (slugRedirect) {
+      const target = await prisma.article.findUnique({
+        where: { id: slugRedirect.articleId },
+        select: { slug: true, status: true, publishedAt: true },
+      });
+      if (target && isArticlePubliclyVisible(target)) {
+        permanentRedirect(`/article/${target.slug}`);
+      }
+    }
+    notFound();
+  }
+
+  if (!isArticlePubliclyVisible(article)) {
     notFound();
   }
 
@@ -134,30 +181,34 @@ export default async function ArticlePage({ params }: ArticlePageProps) {
   // 3. Fetch 3 real related articles from the same category
   const relatedCategoryIds = article.categoryId
     ? [
-        article.categoryId,
-        ...(article.category?.parentId ? [article.category.parentId] : []),
-      ]
+      article.categoryId,
+      ...(article.category?.parentId ? [article.category.parentId] : []),
+    ]
     : [];
 
   const relatedArticles =
     relatedCategoryIds.length > 0
       ? await prisma.article.findMany({
-          where: {
-            status: "published",
-            id: { not: article.id },
-            categoryId: { in: relatedCategoryIds },
-          },
-          include: { category: true, author: true, company: true },
-          orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
-          take: 3,
-        })
+        where: {
+          ...getPublicArticleWhere(),
+          id: { not: article.id },
+          categoryId: { in: relatedCategoryIds },
+        },
+        include: { category: true, author: true, company: true },
+        orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
+        take: 3,
+      })
       : [];
 
   const baseUrl = getBaseUrl();
   const articleUrl = `${baseUrl}/article/${article.slug}`;
-  const resolvedImageUrl = article.imageUrl
-    ? getAbsoluteUrl(article.imageUrl)
+  const rawImg = article.ogImageUrl?.trim() || article.imageUrl?.trim();
+  const resolvedImageUrl = rawImg
+    ? getAbsoluteUrl(rawImg)
     : getAbsoluteUrl(DEFAULT_OG_IMAGE);
+  const imageVariants = getNewsArticleImageVariants(resolvedImageUrl);
+  const schemaHeadline = article.seoTitle?.trim() || displayTitle;
+  const schemaDescription = article.seoDescription?.trim() || displaySummary;
 
   const breadcrumbEntries = [{ name: "Home", path: "/" }];
   if (article.category?.parent) {
@@ -180,23 +231,29 @@ export default async function ArticlePage({ params }: ArticlePageProps) {
     path: `/article/${article.slug}`,
   });
 
+  const isWireOrDeskAuthor = Boolean(
+    article.author &&
+      ((article.author.slug || article.author.name).toLowerCase().trim() === "pti" ||
+        /wire|agency|pib|desk|staff/i.test(article.author.slug || article.author.name))
+  );
+
   const authorSchema = article.author
     ? [
-        {
-          "@type": "Person",
-          name: article.author.name,
-          ...(article.author.slug
-            ? { url: `${baseUrl}/author/${article.author.slug}` }
-            : {}),
-        },
-      ]
+      {
+        "@type": isWireOrDeskAuthor ? "Organization" : "Person",
+        name: article.author.name,
+        ...(article.author.slug
+          ? { url: `${baseUrl}/author/${article.author.slug}` }
+          : {}),
+      },
+    ]
     : [
-        {
-          "@type": "Organization",
-          name: SITE_NAME,
-          url: `${baseUrl}/`,
-        },
-      ];
+      {
+        "@type": "Organization",
+        name: `${SITE_NAME} Editorial Desk`,
+        url: `${baseUrl}/authors#editorial-desk`,
+      },
+    ];
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -211,15 +268,24 @@ export default async function ArticlePage({ params }: ArticlePageProps) {
           "@id": articleUrl,
           isPartOf: { "@id": `${baseUrl}/#website` },
         },
-        headline: displayTitle,
-        description: displaySummary,
-        image: [resolvedImageUrl],
+        headline: schemaHeadline,
+        description: schemaDescription,
+        image: imageVariants,
         datePublished: (article.publishedAt || article.createdAt).toISOString(),
         dateModified: article.updatedAt.toISOString(),
         author: authorSchema,
         publisher: {
           "@id": `${baseUrl}/#organization`,
         },
+        ...(article.company
+          ? {
+              about: {
+                "@type": "Organization",
+                name: article.company.name,
+                url: `${baseUrl}/company/${article.company.slug}`,
+              },
+            }
+          : {}),
         ...(article.category?.name ? { articleSection: article.category.name } : {}),
         inLanguage: isHindiSection ? "hi-IN" : "en-IN",
         isAccessibleForFree: true,
@@ -233,9 +299,9 @@ export default async function ArticlePage({ params }: ArticlePageProps) {
       {/* Schema.org NewsArticle & BreadcrumbList JSON-LD */}
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
       />
-      
+
       {/* Infinite Article Feed */}
       <InfiniteArticleFeed
         initialArticle={article}

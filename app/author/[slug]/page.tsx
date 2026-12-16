@@ -1,8 +1,9 @@
 import Image from "next/image";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { Metadata } from "next";
 import prisma from "@/lib/prisma";
+import { getPublicArticleWhere } from "@/lib/visibility";
 import ArticleCard from "@/components/public/ArticleCard";
 import {
   getBaseUrl,
@@ -11,6 +12,7 @@ import {
   DEFAULT_OG_IMAGE,
   getOrganizationNode,
   buildBreadcrumbList,
+  serializeJsonLd,
 } from "@/lib/seo";
 
 export const revalidate = 300;
@@ -21,6 +23,31 @@ interface AuthorPageProps {
 }
 
 const ITEMS_PER_PAGE = 8;
+
+function getAuthorRoleDetails(name: string, slug?: string | null) {
+  const normalized = (slug || name).toLowerCase().trim();
+  if (
+    normalized === "pti" ||
+    normalized.includes("wire") ||
+    normalized.includes("agency") ||
+    normalized.includes("pib")
+  ) {
+    return {
+      label: "News Agency / Wire Source",
+      isOrganization: true,
+    };
+  }
+  if (normalized.includes("desk") || normalized.includes("staff")) {
+    return {
+      label: "Editorial Desk",
+      isOrganization: true,
+    };
+  }
+  return {
+    label: "Contributor",
+    isOrganization: false,
+  };
+}
 
 export async function generateMetadata({
   params,
@@ -37,6 +64,10 @@ export async function generateMetadata({
 
   if (!author) {
     notFound();
+  }
+
+  if (rawPage === "1") {
+    permanentRedirect(`/author/${author.slug || slug}`);
   }
 
   const baseTitle = `${author.name} — Articles`;
@@ -100,9 +131,13 @@ export default async function AuthorProfilePage({
     notFound();
   }
 
+  if (rawPage === "1") {
+    permanentRedirect(`/author/${author.slug || slug}`);
+  }
+
   // 2. Count published articles
   const whereClause = {
-    status: "published",
+    ...getPublicArticleWhere(),
     authorId: author.id,
   };
 
@@ -139,6 +174,7 @@ export default async function AuthorProfilePage({
 
   const baseUrl = getBaseUrl();
   const authorUrl = `${baseUrl}/author/${author.slug || slug}`;
+  const roleDetails = getAuthorRoleDetails(author.name, author.slug || slug);
   const authorJsonLd = {
     "@context": "https://schema.org",
     "@graph": [
@@ -150,17 +186,20 @@ export default async function AuthorProfilePage({
         name: `${author.name} — Articles | ${SITE_NAME}`,
         isPartOf: { "@id": `${baseUrl}/#website` },
         mainEntity: {
-          "@type": "Person",
-          "@id": `${authorUrl}#person`,
+          "@type": roleDetails.isOrganization ? "Organization" : "Person",
+          "@id": `${authorUrl}#entity`,
           name: author.name,
           url: authorUrl,
           ...(author.bio ? { description: author.bio } : {}),
           ...(author.imageUrl ? { image: getAbsoluteUrl(author.imageUrl) } : {}),
-          worksFor: { "@id": `${baseUrl}/#organization` },
+          ...(!roleDetails.isOrganization
+            ? { worksFor: { "@id": `${baseUrl}/#organization` } }
+            : {}),
         },
       },
       buildBreadcrumbList(baseUrl, authorUrl, [
         { name: "Home", path: "/" },
+        { name: "Authors & Editorial Desk", path: "/authors" },
         { name: author.name, path: `/author/${author.slug || slug}` },
       ]),
     ],
@@ -170,7 +209,7 @@ export default async function AuthorProfilePage({
     <div className="w-full bg-background min-h-screen pb-20 font-sans">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(authorJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(authorJsonLd) }}
       />
       {/* Top Header / Profile Banner */}
       <div className="bg-white border-b border-gray-200">
@@ -187,7 +226,9 @@ export default async function AuthorProfilePage({
                 <span className="text-gray-300">/</span>
               </li>
               <li>
-                <span className="text-gray-500">Authors</span>
+                <Link href="/authors" className="hover:text-navy hover:underline transition-colors">
+                  Authors
+                </Link>
               </li>
               <li>
                 <span className="text-gray-300">/</span>
@@ -222,7 +263,7 @@ export default async function AuthorProfilePage({
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-3 flex-wrap mb-2">
                 <span className="inline-block px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider rounded-full bg-navy/10 text-navy border border-navy/20">
-                  Correspondent
+                  {roleDetails.label}
                 </span>
                 <span className="text-xs text-gray-500 font-medium">
                   {totalArticles} {totalArticles === 1 ? "Published Article" : "Published Articles"}
@@ -238,6 +279,15 @@ export default async function AuthorProfilePage({
                   {author.bio}
                 </p>
               )}
+
+              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold text-navy/80">
+                <Link href="/editorial-policy" className="hover:text-saffron underline decoration-saffron/50 underline-offset-2">
+                  Editorial Policy
+                </Link>
+                <Link href="/corrections-policy" className="hover:text-saffron underline decoration-saffron/50 underline-offset-2">
+                  Corrections Policy
+                </Link>
+              </div>
             </div>
           </div>
         </div>
@@ -272,7 +322,11 @@ export default async function AuthorProfilePage({
                 <div>
                   {currentPage > 1 ? (
                     <Link
-                      href={`/author/${author.slug}?page=${currentPage - 1}`}
+                      href={
+                        currentPage === 2
+                          ? `/author/${author.slug}`
+                          : `/author/${author.slug}?page=${currentPage - 1}`
+                      }
                       className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-md text-navy bg-white border border-gray-300 hover:bg-gray-50 hover:border-navy transition-colors shadow-2xs"
                     >
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -305,7 +359,11 @@ export default async function AuthorProfilePage({
                     ) : (
                       <Link
                         key={pageNum}
-                        href={`/author/${author.slug}?page=${pageNum}`}
+                        href={
+                          pageNum === 1
+                            ? `/author/${author.slug}`
+                            : `/author/${author.slug}?page=${pageNum}`
+                        }
                         className="w-9 h-9 flex items-center justify-center text-sm font-medium rounded-md text-gray-700 bg-white border border-gray-200 hover:bg-gray-50 hover:border-navy hover:text-navy transition-colors"
                       >
                         {pageNum}

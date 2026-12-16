@@ -9,7 +9,15 @@ import { OPEN_COOKIE_PREFERENCES_EVENT } from "@/lib/analytics";
 
 const COMPANY_LINKS = [
   { label: "About Us", href: "/about-us" },
+  { label: "Authors & Desk", href: "/authors" },
+  { label: "Editorial Policy", href: "/editorial-policy" },
+  { label: "Corrections Policy", href: "/corrections-policy" },
   { label: "Contact Us", href: "/contact-us" },
+];
+
+const POLICY_LINKS = [
+  { label: "Disclaimer", href: "/disclaimer" },
+  { label: "Advertising Disclosure", href: "/advertising-disclosure" },
   { label: "Privacy Policy", href: "/privacy-policy" },
   { label: "Terms of Use", href: "/terms-of-use" },
 ];
@@ -151,7 +159,17 @@ export default function Footer() {
             . All rights reserved.
           </p>
           <div className="flex flex-wrap items-center justify-center sm:justify-end gap-x-4 gap-y-1 text-slate-300/90">
-            <p>Covering developments across India&apos;s public and corporate sectors.</p>
+            <nav aria-label="Legal and Compliance Policies" className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+              {POLICY_LINKS.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className="hover:text-white underline decoration-white/25 underline-offset-4 hover:decoration-saffron transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-saffron rounded-xs"
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </nav>
             <button
               type="button"
               onClick={() => window.dispatchEvent(new Event(OPEN_COOKIE_PREFERENCES_EVENT))}

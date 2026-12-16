@@ -2,6 +2,7 @@ import React from "react";
 import Link from "next/link";
 import PageBreadcrumbs from "./PageBreadcrumbs";
 import LegalTocNav from "./LegalTocNav";
+import { serializeJsonLd } from "@/lib/seo";
 
 export interface LegalTocItem {
   id: string;
@@ -11,6 +12,8 @@ export interface LegalTocItem {
 interface LegalPageLayoutProps {
   title: string;
   lastUpdated: string;
+  lastUpdatedIso?: string;
+  badgeLabel?: string;
   breadcrumbLabel: string;
   intro: React.ReactNode;
   tocItems: LegalTocItem[];
@@ -21,6 +24,8 @@ interface LegalPageLayoutProps {
 export default function LegalPageLayout({
   title,
   lastUpdated,
+  lastUpdatedIso = "2026-11-25",
+  badgeLabel = "GovCorp News Policy & Governance",
   breadcrumbLabel,
   intro,
   tocItems,
@@ -31,7 +36,7 @@ export default function LegalPageLayout({
     <div id="legal-top" className="w-full bg-background min-h-screen pb-16 font-sans">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
       />
 
       <PageBreadcrumbs
@@ -49,7 +54,7 @@ export default function LegalPageLayout({
               <div className="flex items-center gap-2.5 mb-2">
                 <span className="w-2 h-5 bg-saffron rounded-xs" aria-hidden="true" />
                 <span className="text-xs font-bold uppercase tracking-wider text-navy">
-                  GovCorp News Policy &amp; Governance
+                  {badgeLabel}
                 </span>
               </div>
               <h1 className="font-playfair text-3xl sm:text-4xl font-extrabold text-navy tracking-tight">
@@ -58,7 +63,7 @@ export default function LegalPageLayout({
             </div>
             <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-slate-50 border border-gray-200 text-xs sm:text-sm text-gray-700 font-medium w-fit">
               <span className="text-gray-500">Last Updated:</span>
-              <time dateTime="2026-11-25" className="font-semibold text-navy">
+              <time dateTime={lastUpdatedIso} className="font-semibold text-navy">
                 {lastUpdated}
               </time>
             </div>

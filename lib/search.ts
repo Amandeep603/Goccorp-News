@@ -1,5 +1,6 @@
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
+import { getPublicArticleWhere } from "@/lib/visibility";
 
 export async function executeSearch({
   q,
@@ -32,12 +33,16 @@ export async function executeSearch({
   const matchingTagIds = matchingTags.map((t) => t.id);
 
   const whereClause: Prisma.ArticleWhereInput = {
-    status: "published",
-    OR: [
-      { title: { contains: trimmed, mode: "insensitive" } },
-      { summary: { contains: trimmed, mode: "insensitive" } },
-      ...(matchingTagIds.length > 0 ? [{ tagIds: { hasSome: matchingTagIds } }] : []),
-      { company: { name: { contains: trimmed, mode: "insensitive" } } },
+    AND: [
+      getPublicArticleWhere(),
+      {
+        OR: [
+          { title: { contains: trimmed, mode: "insensitive" } },
+          { summary: { contains: trimmed, mode: "insensitive" } },
+          ...(matchingTagIds.length > 0 ? [{ tagIds: { hasSome: matchingTagIds } }] : []),
+          { company: { name: { contains: trimmed, mode: "insensitive" } } },
+        ],
+      },
     ],
   };
 

@@ -1,14 +1,18 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import prisma from "@/lib/prisma";
+import { getPublicArticleWhere } from "@/lib/visibility";
 import ArticleCard, { getBadgeColor, getCompanyRatnaBadge } from "@/components/public/ArticleCard";
 import ArticleImage from "@/components/public/ArticleImage";
+import AdSlot from "@/components/ads/AdSlot";
+import { getPublicAdSenseConfig } from "@/lib/adsense";
 import {
   DEFAULT_SITE_TITLE,
   DEFAULT_SITE_DESCRIPTION,
   DEFAULT_OG_IMAGE,
   SITE_NAME,
   getHomeStructuredData,
+  serializeJsonLd,
 } from "@/lib/seo";
 import { t } from "@/lib/i18n";
 
@@ -49,6 +53,7 @@ export const metadata: Metadata = {
 export default async function Home() {
   const isHi = false;
   const lang = "en";
+  const publicWhere = getPublicArticleWhere();
 
   // Target sections for category section blocks
   const targetSections: { title: string; slug: string; href?: string; excludeSubSlug?: string }[] = [
@@ -67,7 +72,7 @@ export default async function Home() {
   ] = await Promise.all([
     // 1. Fetch Ticker Articles (3-4 most recent published titles)
     prisma.article.findMany({
-      where: { status: "published" },
+      where: publicWhere,
       select: { id: true, title: true, titleHi: true, slug: true },
       orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
       take: 4,
@@ -76,14 +81,14 @@ export default async function Home() {
     // 2. Fetch Hero Article, Side Stories, and Latest News pipeline
     (async () => {
       let heroMain = await prisma.article.findFirst({
-        where: { status: "published", isFeatured: true },
+        where: { ...publicWhere, isFeatured: true },
         include: { category: true, author: true, company: true },
         orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
       });
 
       if (!heroMain) {
         heroMain = await prisma.article.findFirst({
-          where: { status: "published" },
+          where: publicWhere,
           include: { category: true, author: true, company: true },
           orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
         });
@@ -93,7 +98,7 @@ export default async function Home() {
       if (heroMain) {
         const topStories = await prisma.article.findMany({
           where: {
-            status: "published",
+            ...publicWhere,
             isTopStory: true,
             id: { not: heroMain.id },
           },
@@ -109,7 +114,7 @@ export default async function Home() {
           const existingIds = [heroMain.id, ...heroSideArticles.map((a) => a.id)];
           const fallbackArticles = await prisma.article.findMany({
             where: {
-              status: "published",
+              ...publicWhere,
               id: { notIn: existingIds },
             },
             include: { category: true, author: true, company: true },
@@ -125,7 +130,7 @@ export default async function Home() {
         const excludedIds = [heroMain.id, ...heroSideArticles.map((a) => a.id)];
         latestNewsArticles = await prisma.article.findMany({
           where: {
-            status: "published",
+            ...publicWhere,
             id: { notIn: excludedIds },
           },
           include: { category: true, author: true, company: true },
@@ -158,7 +163,7 @@ export default async function Home() {
 
         const items = await prisma.article.findMany({
           where: {
-            status: "published",
+            ...publicWhere,
             categoryId: { in: categoryIds },
           },
           include: { category: true, author: true, company: true },
@@ -198,13 +203,14 @@ export default async function Home() {
       : "";
 
   const homeJsonLd = getHomeStructuredData();
+  const adConfig = getPublicAdSenseConfig();
 
   return (
     <div className="w-full bg-background pb-14">
       {/* Schema.org NewsMediaOrganization & WebSite JSON-LD */}
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(homeJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(homeJsonLd) }}
       />
 
       {/* 1. Breaking News Ticker Strip (only if published articles exist) */}
@@ -312,7 +318,7 @@ export default async function Home() {
                           >
                             <ArticleImage
                               src={heroMain.imageUrl}
-                              alt={heroTitle}
+                              alt={heroMain.imageAlt?.trim() || heroTitle}
                               priority
                               category={heroCategory}
                               sizes="(max-width: 640px) 100vw, 260px"
@@ -395,46 +401,58 @@ export default async function Home() {
         {/* 3. Category Section Blocks (Dense 2-Column Newspaper List) */}
         {activeSections.length > 0 && (
           <div className="space-y-8">
-            {activeSections.map((section) => (
-              <section key={section.slug} aria-label={section.title}>
-                {/* Section Header */}
-                <div className="flex items-center justify-between pb-2 border-b-2 border-navy mb-3">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2 h-5 bg-saffron rounded-xs"></span>
-                    <h2 className="font-playfair text-xl sm:text-2xl font-bold text-navy tracking-tight notranslate" translate="no">
-                      {t(section.title, isHi)}
-                    </h2>
+            {activeSections.map((section, idx) => (
+              <div key={section.slug}>
+                <section aria-label={section.title}>
+                  {/* Section Header */}
+                  <div className="flex items-center justify-between pb-2 border-b-2 border-navy mb-3">
+                    <div className="flex items-center gap-2">
+                      <span className="w-2 h-5 bg-saffron rounded-xs"></span>
+                      <h2 className="font-playfair text-xl sm:text-2xl font-bold text-navy tracking-tight notranslate" translate="no">
+                        {t(section.title, isHi)}
+                      </h2>
+                    </div>
+
+                    <Link
+                      href={section.href}
+                      className="group flex items-center gap-1 text-xs font-semibold text-navy hover:text-saffron transition-colors notranslate"
+                      translate="no"
+                    >
+                      <span>{t("View Section", isHi)}</span>
+                      <svg
+                        className="w-3.5 h-3.5 transform group-hover:translate-x-0.5 transition-transform"
+                        fill="none"
+                        stroke="currentColor"
+                        viewBox="0 0 24 24"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeWidth="2"
+                          d="M9 5l7 7-7 7"
+                        />
+                      </svg>
+                    </Link>
                   </div>
 
-                  <Link
-                    href={section.href}
-                    className="group flex items-center gap-1 text-xs font-semibold text-navy hover:text-saffron transition-colors notranslate"
-                    translate="no"
-                  >
-                    <span>{t("View Section", isHi)}</span>
-                    <svg
-                      className="w-3.5 h-3.5 transform group-hover:translate-x-0.5 transition-transform"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth="2"
-                        d="M9 5l7 7-7 7"
-                      />
-                    </svg>
-                  </Link>
-                </div>
+                  {/* Dense 2-Column Grid of Text-Forward Cards */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-0 bg-white border border-gray-200 rounded-xs px-4 sm:px-5 py-1 shadow-2xs">
+                    {section.items.map((article) => (
+                      <ArticleCard key={article.id} article={article} lang={lang} />
+                    ))}
+                  </div>
+                </section>
 
-                {/* Dense 2-Column Grid of Text-Forward Cards */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-0 bg-white border border-gray-200 rounded-xs px-4 sm:px-5 py-1 shadow-2xs">
-                  {section.items.map((article) => (
-                    <ArticleCard key={article.id} article={article} lang={lang} />
-                  ))}
-                </div>
-              </section>
+                {/* Prepared Responsive Ad Placement Between Editorial Sections (Hidden when disabled) */}
+                {idx === 1 && (
+                  <AdSlot
+                    placement="home-feed"
+                    clientId={adConfig.clientId}
+                    adsEnabled={adConfig.adsEnabled}
+                    slotId={adConfig.slots.homeFeed}
+                  />
+                )}
+              </div>
             ))}
           </div>
         )}

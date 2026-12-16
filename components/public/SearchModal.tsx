@@ -28,39 +28,45 @@ interface SearchModalProps {
 
 export default function SearchModal({ isOpen, onClose }: SearchModalProps) {
   const router = useRouter();
+  const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResultItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Focus input on open
-  useEffect(() => {
+  if (prevIsOpen !== isOpen) {
+    setPrevIsOpen(isOpen);
     if (isOpen) {
       setQuery("");
       setResults([]);
+      setLoading(false);
       setHasSearched(false);
-      setTimeout(() => {
-        inputRef.current?.focus();
-      }, 50);
     }
+  }
+
+  // Focus input on open
+  useEffect(() => {
+    if (!isOpen) return;
+    const focusTimer = setTimeout(() => {
+      inputRef.current?.focus();
+    }, 50);
+    return () => clearTimeout(focusTimer);
   }, [isOpen]);
 
   // Debounced API search
   useEffect(() => {
     const trimmed = query.trim();
     if (!trimmed) {
-      setResults([]);
-      setLoading(false);
-      setHasSearched(false);
       return;
     }
 
-    setLoading(true);
+    let cancelled = false;
     const timer = setTimeout(async () => {
       try {
         const res = await fetch(`/api/search?q=${encodeURIComponent(trimmed)}&limit=8`);
         const data = await res.json();
+        if (cancelled) return;
         if (data.success) {
           setResults(data.articles || []);
         } else {
@@ -68,14 +74,21 @@ export default function SearchModal({ isOpen, onClose }: SearchModalProps) {
         }
       } catch (err) {
         console.error("Search fetch error:", err);
-        setResults([]);
+        if (!cancelled) {
+          setResults([]);
+        }
       } finally {
-        setLoading(false);
-        setHasSearched(true);
+        if (!cancelled) {
+          setLoading(false);
+          setHasSearched(true);
+        }
       }
     }, 300);
 
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [query]);
 
   // Close on ESC
@@ -135,7 +148,17 @@ export default function SearchModal({ isOpen, onClose }: SearchModalProps) {
             ref={inputRef}
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              const nextVal = e.target.value;
+              setQuery(nextVal);
+              if (!nextVal.trim()) {
+                setResults([]);
+                setLoading(false);
+                setHasSearched(false);
+              } else {
+                setLoading(true);
+              }
+            }}
             placeholder="Search articles, PSU companies, sectors (e.g. ONGC, airport)..."
             className="w-full text-sm sm:text-base text-navy placeholder-gray-400 focus:outline-none bg-transparent"
           />
@@ -149,6 +172,9 @@ export default function SearchModal({ isOpen, onClose }: SearchModalProps) {
               type="button"
               onClick={() => {
                 setQuery("");
+                setResults([]);
+                setLoading(false);
+                setHasSearched(false);
                 inputRef.current?.focus();
               }}
               className="p-1 text-gray-400 hover:text-navy text-xs font-bold shrink-0 mx-1"

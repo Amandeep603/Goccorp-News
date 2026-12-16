@@ -3,6 +3,7 @@ import Link from "next/link";
 import ArticleCard, { getBadgeColor, type PublicArticleCardProps } from "@/components/public/ArticleCard";
 import ArticleImage from "@/components/public/ArticleImage";
 import ArticleContentRenderer from "@/components/public/ArticleContentRenderer";
+import AdSlot from "@/components/ads/AdSlot";
 
 export interface ArticleData {
   id: string;
@@ -14,9 +15,16 @@ export interface ArticleData {
   content: string;
   contentHi?: string | null;
   imageUrl?: string | null;
+  imageAlt?: string | null;
+  sourceAttribution?: string | null;
+  imageCredit?: string | null;
+  isSponsored?: boolean;
+  sponsorName?: string | null;
+  sponsorDisclosure?: string | null;
   publishedAt?: Date | string | null;
   createdAt: Date | string;
   updatedAt?: Date | string;
+  categoryId?: string | null;
   author?: {
     name: string;
     slug?: string | null;
@@ -87,7 +95,7 @@ export default function ArticleView({
   const categoryHref = article.category?.parent
     ? `/${article.category.parent.slug}/${categorySlug}`
     : `/${categorySlug}`;
-  const authorName = article.author?.name || "Editorial Staff";
+  const authorName = article.author?.name || "GovCorp News Editorial Desk";
   const authorSlug =
     article.author?.slug ||
     (article.author?.name
@@ -96,18 +104,33 @@ export default function ArticleView({
         .replace(/[^\w\s-]/g, "")
         .replace(/[\s_-]+/g, "-")
       : null);
+  const authorHref = authorSlug ? `/author/${authorSlug}` : "/authors#editorial-desk";
+  const authorRoleLabel = !article.author?.name
+    ? "Newsroom Attribution"
+    : (authorSlug === "pti" || /wire|agency|pib/i.test(authorSlug || authorName))
+      ? "News Agency / Wire Source"
+      : (authorSlug?.includes("desk") || authorSlug?.includes("staff"))
+        ? "Editorial Desk"
+        : "Contributor";
 
-  const displayDate = article.publishedAt
-    ? new Date(article.publishedAt).toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    })
-    : new Date(article.createdAt).toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
+  const baseDate = article.publishedAt || article.createdAt;
+  const displayDate = new Date(baseDate).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+  const showUpdatedDate = Boolean(
+    article.publishedAt &&
+      article.updatedAt &&
+      new Date(article.updatedAt).getTime() - new Date(article.publishedAt).getTime() > 10 * 60 * 1000
+  );
+  const updatedDateDisplay = showUpdatedDate && article.updatedAt
+    ? new Date(article.updatedAt).toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      })
+    : null;
 
   const fullArticleUrl = `${baseUrl}/article/${article.slug}`;
 
@@ -210,11 +233,38 @@ export default function ArticleView({
             </Link>
 
             {article.company && (
-              <span className="inline-block px-2.5 py-0.5 text-xs font-semibold rounded-full bg-navy/5 text-navy border border-navy/15">
-                🏢 {article.company.name}
+              <Link
+                href={`/company/${article.company.slug}`}
+                className="inline-block px-2.5 py-0.5 text-xs font-semibold rounded-full bg-navy/5 text-navy border border-navy/15 hover:bg-navy hover:text-white transition-colors"
+              >
+                {article.company.name}
+              </Link>
+            )}
+
+            {article.isSponsored && (
+              <span className="inline-block px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider rounded-full bg-amber-100 text-amber-900 border border-amber-300">
+                Sponsored Content
               </span>
             )}
           </div>
+
+          {article.isSponsored && (
+            <div
+              role="note"
+              aria-label="Sponsored content disclosure"
+              className="mb-4 rounded-md border border-amber-200 bg-amber-50/90 px-4 py-2.5 text-xs sm:text-sm text-amber-950 leading-relaxed"
+            >
+              <strong className="font-bold">Sponsored Content Disclosure:</strong>{" "}
+              {article.sponsorDisclosure?.trim()
+                ? article.sponsorDisclosure.trim()
+                : article.sponsorName?.trim()
+                  ? `This partner post is sponsored by ${article.sponsorName.trim()}.`
+                  : "This feature is published as sponsored partner content in accordance with our Advertising Disclosure."}{" "}
+              <Link href="/advertising-disclosure" className="underline font-semibold hover:text-navy">
+                Read Disclosure
+              </Link>
+            </div>
+          )}
 
           {/* Headline in Playfair Display */}
           <h1
@@ -242,59 +292,50 @@ export default function ArticleView({
           <div className="pt-5 border-t border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             {/* Author info */}
             <div className="flex items-center gap-3">
-              {authorSlug ? (
-                <Link
-                  href={`/author/${authorSlug}`}
-                  className="w-10 h-10 rounded-full bg-navy/10 text-navy font-bold flex items-center justify-center text-sm border border-navy/20 hover:border-navy transition-colors shrink-0 overflow-hidden"
-                  aria-label={`View profile of ${authorName}`}
-                >
-                  {article.author?.imageUrl ? (
-                    <Image
-                      src={article.author.imageUrl}
-                      alt={authorName}
-                      width={40}
-                      height={40}
-                      className="object-cover w-full h-full"
-                      unoptimized={article.author.imageUrl.startsWith("data:")}
-                    />
-                  ) : (
-                    authorName
-                      .split(" ")
-                      .map((n) => n[0])
-                      .join("")
-                      .slice(0, 2)
-                      .toUpperCase()
-                  )}
-                </Link>
-              ) : (
-                <div className="w-10 h-10 rounded-full bg-navy/10 text-navy font-bold flex items-center justify-center text-sm border border-navy/20 shrink-0">
-                  {authorName
+              <Link
+                href={authorHref}
+                className="w-10 h-10 rounded-full bg-navy/10 text-navy font-bold flex items-center justify-center text-sm border border-navy/20 hover:border-navy transition-colors shrink-0 overflow-hidden"
+                aria-label={`View attribution for ${authorName}`}
+              >
+                {article.author?.imageUrl ? (
+                  <Image
+                    src={article.author.imageUrl}
+                    alt={authorName}
+                    width={40}
+                    height={40}
+                    className="object-cover w-full h-full"
+                    unoptimized={article.author.imageUrl.startsWith("data:")}
+                  />
+                ) : (
+                  authorName
                     .split(" ")
                     .map((n) => n[0])
                     .join("")
                     .slice(0, 2)
-                    .toUpperCase()}
-                </div>
-              )}
-              <div>
-                {authorSlug ? (
-                  <Link
-                    href={`/author/${authorSlug}`}
-                    className="text-sm font-semibold text-navy hover:text-saffron transition-colors block"
-                  >
-                    {authorName}
-                  </Link>
-                ) : (
-                  <div className="text-sm font-semibold text-navy">
-                    {authorName}
-                  </div>
+                    .toUpperCase()
                 )}
-                <div className="text-xs text-gray-500 flex items-center gap-2">
-                  <span>Correspondent</span>
+              </Link>
+              <div>
+                <Link
+                  href={authorHref}
+                  className="text-sm font-semibold text-navy hover:text-saffron transition-colors block"
+                >
+                  {authorName}
+                </Link>
+                <div className="text-xs text-gray-500 flex flex-wrap items-center gap-2">
+                  <span>{authorRoleLabel}</span>
                   <span>•</span>
-                  <time dateTime={new Date(article.publishedAt || article.createdAt).toISOString()}>
-                    {displayDate}
+                  <time dateTime={new Date(baseDate).toISOString()}>
+                    Published {displayDate}
                   </time>
+                  {updatedDateDisplay && article.updatedAt && (
+                    <>
+                      <span>•</span>
+                      <time dateTime={new Date(article.updatedAt).toISOString()} className="text-gray-600">
+                        Updated {updatedDateDisplay}
+                      </time>
+                    </>
+                  )}
                 </div>
               </div>
             </div>
@@ -361,21 +402,29 @@ export default function ArticleView({
         </div>
       </div>
 
-      {/* Main Article Content Container */}
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 mt-8">
+      {/* Main Article Content Container + Prepared Desktop Ad Rail */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-8 flex flex-col lg:flex-row justify-center items-start gap-8">
+        <main className="w-full max-w-4xl min-w-0">
         <article className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-xs">
           {/* Featured Image */}
-          <div className="relative aspect-16/9 sm:aspect-21/10 w-full overflow-hidden bg-navy">
-            <ArticleImage
-              src={article.imageUrl}
-              alt={displayTitle}
-              priority={isInitial}
-              sizes="(max-width: 1024px) 100vw, 896px"
-              className="object-cover"
-              category={categoryName}
-              placeholderIconClassName="w-12 h-12"
-            />
-          </div>
+          <figure>
+            <div className="relative aspect-16/9 sm:aspect-21/10 w-full overflow-hidden bg-navy">
+              <ArticleImage
+                src={article.imageUrl}
+                alt={article.imageAlt?.trim() || displayTitle}
+                priority={isInitial}
+                sizes="(max-width: 1024px) 100vw, 896px"
+                className="object-cover"
+                category={categoryName}
+                placeholderIconClassName="w-12 h-12"
+              />
+            </div>
+            {article.imageCredit?.trim() && (
+              <figcaption className="px-6 py-2 bg-slate-50 border-b border-gray-100 text-[11px] sm:text-xs text-gray-500">
+                Image Credit: <span className="font-medium text-gray-700">{article.imageCredit.trim()}</span>
+              </figcaption>
+            )}
+          </figure>
 
           {/* Article Body Content */}
           <div className="p-6 sm:p-10 lg:p-12">
@@ -385,8 +434,43 @@ export default function ArticleView({
               isHindi={isHindiSection}
             />
 
+            {/* Prepared In-Article Ad Placement (Hidden when disabled or sponsored) */}
+            {isInitial && !article.isSponsored && (
+              <AdSlot placement="in-article" />
+            )}
+
+            {/* Bottom Source, Editorial Policy & Tag Strip */}
+            <div className="mt-8 pt-4 border-t border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-gray-600">
+              <div>
+                {article.sourceAttribution?.trim() ? (
+                  <p>
+                    <span className="font-semibold text-navy">Source Attribution:</span>{" "}
+                    <span>{article.sourceAttribution.trim()}</span>
+                  </p>
+                ) : (
+                  <p className="text-gray-500">
+                    Attribution:{" "}
+                    <Link href={authorHref} className="font-medium text-navy hover:text-saffron underline underline-offset-2">
+                      {authorName}
+                    </Link>
+                  </p>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-medium">
+                <Link href="/editorial-policy" className="text-navy hover:text-saffron underline decoration-gray-300 underline-offset-2">
+                  Editorial Policy
+                </Link>
+                <Link href="/corrections-policy" className="text-navy hover:text-saffron underline decoration-gray-300 underline-offset-2">
+                  Corrections Policy
+                </Link>
+                <Link href="/contact-us" className="text-navy hover:text-saffron underline decoration-gray-300 underline-offset-2">
+                  Report Error
+                </Link>
+              </div>
+            </div>
+
             {/* Bottom Tag & Navigation Strip */}
-            <div className="mt-10 pt-6 border-t border-gray-200 flex flex-wrap items-center justify-between gap-4">
+            <div className="mt-6 pt-5 border-t border-gray-200 flex flex-wrap items-center justify-between gap-4">
               {/* Tags */}
               <div className="flex items-center gap-2 flex-wrap">
                 {article.tags && article.tags.length > 0 && (
@@ -451,7 +535,16 @@ export default function ArticleView({
             </div>
           </section>
         )}
-      </main>
+        </main>
+
+        {/* Prepared Desktop Sidebar Ad Rail (Renders zero DOM width when disabled or sponsored) */}
+        {isInitial && !article.isSponsored && (
+          <AdSlot
+            placement="article-sidebar"
+            className="hidden lg:block w-[300px] shrink-0 lg:sticky lg:top-24 mt-0!"
+          />
+        )}
+      </div>
     </div>
   );
 }

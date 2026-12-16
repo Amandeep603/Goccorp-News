@@ -6,7 +6,7 @@
 declare global {
   interface Window {
     twttr?: {
-      ready?: (callback: (twttr: any) => void) => void;
+      ready?: (callback: (twttr: NonNullable<Window["twttr"]>) => void) => void;
       widgets?: {
         load: (element?: HTMLElement | null) => void;
         createTweet?: (

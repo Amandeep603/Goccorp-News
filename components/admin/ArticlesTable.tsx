@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { formatUtcToIstParts } from "@/lib/scheduling";
 
 export interface ArticleRow {
   id: string;
@@ -13,6 +14,8 @@ export interface ArticleRow {
   isTopStory?: boolean;
   topStoryOrder?: number;
   publishedAt: string | Date | null;
+  scheduledPublishAt?: string | Date | null;
+  publishError?: string | null;
   createdAt: string | Date;
   category?: {
     id: string;
@@ -36,25 +39,47 @@ interface ArticlesTableProps {
 export default function ArticlesTable({ initialArticles }: ArticlesTableProps) {
   const router = useRouter();
   const [articles, setArticles] = useState<ArticleRow[]>(initialArticles);
-  const [activeTab, setActiveTab] = useState<"all" | "published" | "draft">("all");
+  const [activeTab, setActiveTab] = useState<"all" | "published" | "scheduled" | "draft">("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [articleToDelete, setArticleToDelete] = useState<ArticleRow | null>(null);
+  const [articleToPublishNow, setArticleToPublishNow] = useState<ArticleRow | null>(null);
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const menuContainerRef = useRef<HTMLDivElement>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Quick Status Toggle Handler
-  const handleToggleStatus = async (article: ArticleRow) => {
+  useEffect(() => {
+    if (!openMenuId) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (menuContainerRef.current && !menuContainerRef.current.contains(e.target as Node)) {
+        setOpenMenuId(null);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenMenuId(null);
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [openMenuId]);
+
+  // Status Transition Handler
+  const handleStatusChange = async (
+    article: ArticleRow,
+    targetStatus: "draft" | "published"
+  ) => {
     setTogglingId(article.id);
     setErrorMessage(null);
-
-    const newStatus = article.status === "published" ? "draft" : "published";
 
     try {
       const res = await fetch(`/api/admin/articles/${article.id}/status`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: newStatus }),
+        body: JSON.stringify({ status: targetStatus }),
       });
 
       const data = await res.json();
@@ -62,18 +87,21 @@ export default function ArticlesTable({ initialArticles }: ArticlesTableProps) {
       if (!res.ok || data.error) {
         setErrorMessage(data.error || "Failed to update article status.");
       } else {
-        // Update local state
         setArticles((prev) =>
           prev.map((a) =>
             a.id === article.id
               ? {
                   ...a,
                   status: data.status,
-                  publishedAt: data.status === "published" ? new Date() : null,
+                  publishedAt: data.publishedAt ?? (data.status === "published" ? new Date() : null),
+                  scheduledPublishAt: data.scheduledPublishAt ?? null,
+                  publishError: null,
                 }
               : a
           )
         );
+        setArticleToPublishNow(null);
+        router.refresh();
       }
     } catch {
       setErrorMessage("Something went wrong while updating article status.");
@@ -116,8 +144,10 @@ export default function ArticlesTable({ initialArticles }: ArticlesTableProps) {
       activeTab === "all"
         ? true
         : activeTab === "published"
-        ? article.status === "published"
-        : article.status === "draft";
+          ? article.status === "published"
+          : activeTab === "scheduled"
+            ? article.status === "scheduled"
+            : article.status === "draft";
 
     const matchesSearch =
       searchQuery.trim() === "" ||
@@ -130,15 +160,11 @@ export default function ArticlesTable({ initialArticles }: ArticlesTableProps) {
 
   const allCount = articles.length;
   const publishedCount = articles.filter((a) => a.status === "published").length;
+  const scheduledCount = articles.filter((a) => a.status === "scheduled").length;
   const draftCount = articles.filter((a) => a.status === "draft").length;
 
-  const formatDate = (date: string | Date | null) => {
-    if (!date) return "—";
-    return new Date(date).toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
+  const formatIstDateTime = (date: string | Date | null | undefined) => {
+    return formatUtcToIstParts(date).display;
   };
 
   return (
@@ -165,7 +191,7 @@ export default function ArticlesTable({ initialArticles }: ArticlesTableProps) {
       {/* Controls Bar: Tabs + Search */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-4 rounded-xl border border-gray-200 shadow-2xs">
         {/* Filter Tabs */}
-        <div className="flex items-center gap-1.5 p-1 bg-gray-100 rounded-lg w-fit">
+        <div className="flex flex-wrap items-center gap-1.5 p-1 bg-gray-100 rounded-lg w-fit">
           <button
             type="button"
             onClick={() => setActiveTab("all")}
@@ -187,6 +213,17 @@ export default function ArticlesTable({ initialArticles }: ArticlesTableProps) {
             }`}
           >
             Published ({publishedCount})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("scheduled")}
+            className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+              activeTab === "scheduled"
+                ? "bg-white text-indigo-700 shadow-xs"
+                : "text-gray-600 hover:text-indigo-700"
+            }`}
+          >
+            Scheduled ({scheduledCount})
           </button>
           <button
             type="button"
@@ -222,29 +259,31 @@ export default function ArticlesTable({ initialArticles }: ArticlesTableProps) {
       </div>
 
       {/* Articles Table Card */}
-      <div className="bg-white rounded-xl border border-gray-200 shadow-2xs overflow-hidden">
+      <div className="bg-white rounded-xl border border-gray-200 shadow-2xs">
         {filteredArticles.length > 0 ? (
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-gray-200 text-left text-xs">
               <thead className="bg-gray-50 text-gray-500 uppercase tracking-wider font-semibold">
                 <tr>
-                  <th scope="col" className="px-5 py-3.5">Title &amp; Slug</th>
+                  <th scope="col" className="px-5 py-3.5 rounded-tl-xl">Title</th>
                   <th scope="col" className="px-4 py-3.5">Category</th>
-                  <th scope="col" className="px-4 py-3.5">Author</th>
                   <th scope="col" className="px-4 py-3.5">Status</th>
-                  <th scope="col" className="px-4 py-3.5">Date</th>
-                  <th scope="col" className="px-5 py-3.5 text-right">Actions</th>
+                  <th scope="col" className="px-4 py-3.5">Date (IST)</th>
+                  <th scope="col" className="px-5 py-3.5 text-right rounded-tr-xl">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 bg-white">
-                {filteredArticles.map((article) => {
+                {filteredArticles.map((article, rowIndex) => {
                   const isPublished = article.status === "published";
+                  const isScheduled = article.status === "scheduled";
                   const isToggling = togglingId === article.id;
+                  const isMenuOpen = openMenuId === article.id;
+                  const openUpward = rowIndex >= filteredArticles.length - 2 && filteredArticles.length > 2;
 
                   return (
                     <tr key={article.id} className="hover:bg-gray-50/70 transition-colors">
                       {/* Title */}
-                      <td className="px-5 py-4 max-w-sm">
+                      <td className="px-5 py-3.5 max-w-md">
                         <div className="font-semibold text-gray-900 text-sm line-clamp-1">
                           <Link
                             href={`/admin/articles/${article.id}/edit`}
@@ -253,105 +292,171 @@ export default function ArticlesTable({ initialArticles }: ArticlesTableProps) {
                             {article.title}
                           </Link>
                         </div>
-                        <div className="text-[11px] text-gray-400 font-mono flex items-center gap-1 mt-0.5">
-                          <span className="truncate max-w-[240px]">/article/{article.slug}</span>
-                          {article.isFeatured && (
-                            <span className="px-1.5 py-0.2 rounded-xs bg-saffron/15 text-saffron font-bold text-[10px] uppercase">
-                              Featured
-                            </span>
-                          )}
-                          {article.isTopStory && (
-                            <span className="px-1.5 py-0.2 rounded-xs bg-navy/15 text-navy font-bold text-[10px] uppercase">
-                              Top Story{article.topStoryOrder ? ` #${article.topStoryOrder}` : ""}
-                            </span>
-                          )}
-                        </div>
+                        {(article.isFeatured || article.isTopStory) && (
+                          <div className="flex items-center gap-1.5 mt-1">
+                            {article.isFeatured && (
+                              <span className="px-1.5 py-0.5 rounded bg-saffron/15 text-saffron font-semibold text-[10px]">
+                                Featured
+                              </span>
+                            )}
+                            {article.isTopStory && (
+                              <span className="px-1.5 py-0.5 rounded bg-navy/10 text-navy font-semibold text-[10px]">
+                                Top Story
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </td>
 
                       {/* Category */}
-                      <td className="px-4 py-4 whitespace-nowrap">
+                      <td className="px-4 py-3.5 whitespace-nowrap">
                         {article.category ? (
                           <span className="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-navy/10 text-navy border border-navy/20">
                             {article.category.name}
                           </span>
                         ) : (
-                          <span className="text-gray-400 italic">Uncategorized</span>
+                          <span className="text-gray-400">Uncategorized</span>
                         )}
                       </td>
 
-                      {/* Author */}
-                      <td className="px-4 py-4 whitespace-nowrap text-gray-600">
-                        {article.author?.name || "Editorial Staff"}
+                      {/* Status */}
+                      <td className="px-4 py-3.5 whitespace-nowrap">
+                        {isScheduled ? (
+                          <div className="space-y-1">
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border bg-indigo-50 text-indigo-700 border-indigo-200">
+                              <span className="w-1.5 h-1.5 rounded-full bg-indigo-600" />
+                              <span>{isToggling ? "Updating..." : "Scheduled"}</span>
+                            </span>
+                            {article.publishError && (
+                              <p className="text-[10px] text-red-600 max-w-[140px] truncate" title={article.publishError}>
+                                Error: {article.publishError}
+                              </p>
+                            )}
+                          </div>
+                        ) : isPublished ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border bg-emerald-50 text-emerald-700 border-emerald-200">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
+                            <span>{isToggling ? "Updating..." : "Published"}</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border bg-amber-50 text-amber-800 border-amber-200">
+                            <span className="w-1.5 h-1.5 rounded-full bg-saffron" />
+                            <span>{isToggling ? "Updating..." : "Draft"}</span>
+                          </span>
+                        )}
                       </td>
 
-                      {/* Status with Quick Toggle */}
-                      <td className="px-4 py-4 whitespace-nowrap">
-                        <button
-                          type="button"
-                          disabled={isToggling}
-                          onClick={() => handleToggleStatus(article)}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all cursor-pointer ${
-                            isPublished
-                              ? "bg-green/10 text-green border-green/30 hover:bg-green/20"
-                              : "bg-saffron/10 text-saffron border-saffron/30 hover:bg-saffron/20"
-                          } ${isToggling ? "opacity-50 cursor-wait" : ""}`}
-                          title={`Click to switch to ${isPublished ? "Draft" : "Published"}`}
-                        >
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full ${
-                              isPublished ? "bg-green" : "bg-saffron"
-                            }`}
-                          />
-                          <span>{isToggling ? "Updating..." : isPublished ? "Published" : "Draft"}</span>
-                        </button>
+                      {/* Date (Published / Scheduled IST) */}
+                      <td className="px-4 py-3.5 whitespace-nowrap text-gray-600 text-xs">
+                        {isScheduled
+                          ? formatIstDateTime(article.scheduledPublishAt)
+                          : isPublished
+                            ? formatIstDateTime(article.publishedAt || article.createdAt)
+                            : formatIstDateTime(article.createdAt)}
                       </td>
 
-                      {/* Date */}
-                      <td className="px-4 py-4 whitespace-nowrap text-gray-500 text-[11px]">
-                        {formatDate(article.publishedAt || article.createdAt)}
-                      </td>
-
-                      {/* Actions */}
-                      <td className="px-5 py-4 whitespace-nowrap text-right">
-                        <div className="inline-flex items-center gap-2">
-                          {/* Live preview link if published */}
-                          {isPublished && (
-                            <Link
-                              href={`/article/${article.slug}`}
-                              target="_blank"
-                              className="p-1.5 text-gray-400 hover:text-navy rounded hover:bg-gray-100 transition-colors"
-                              title="View on live website"
-                            >
-                              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-                              </svg>
-                            </Link>
-                          )}
-
-                          {/* Edit */}
+                      {/* Primary Edit + Compact Overflow Menu */}
+                      <td className="px-5 py-3.5 whitespace-nowrap text-right">
+                        <div className="inline-flex items-center gap-1.5 relative" ref={isMenuOpen ? menuContainerRef : undefined}>
                           <Link
                             href={`/admin/articles/${article.id}/edit`}
-                            className="p-1.5 text-navy hover:text-saffron rounded hover:bg-navy/5 transition-colors font-medium inline-flex items-center gap-1"
-                            title="Edit article"
+                            className="px-3 py-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-navy font-semibold text-xs transition-colors"
                           >
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                            </svg>
-                            <span className="hidden sm:inline">Edit</span>
+                            Edit
                           </Link>
 
-                          {/* Delete */}
                           <button
                             type="button"
-                            onClick={() => setArticleToDelete(article)}
-                            className="p-1.5 text-red-600 hover:text-red-800 rounded hover:bg-red-50 transition-colors cursor-pointer inline-flex items-center gap-1"
-                            title="Delete article"
+                            disabled={isToggling}
+                            onClick={() => setOpenMenuId(isMenuOpen ? null : article.id)}
+                            aria-label={`More actions for ${article.title}`}
+                            aria-expanded={isMenuOpen}
+                            className="p-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-600 hover:text-navy transition-colors cursor-pointer disabled:opacity-50"
                           >
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                            <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                              <circle cx="5" cy="12" r="2" />
+                              <circle cx="12" cy="12" r="2" />
+                              <circle cx="19" cy="12" r="2" />
                             </svg>
-                            <span className="hidden sm:inline">Delete</span>
                           </button>
+
+                          {isMenuOpen && (
+                            <div
+                              className={`absolute right-0 ${
+                                openUpward ? "bottom-full mb-1" : "top-full mt-1"
+                              } w-44 bg-white border border-gray-200 rounded-xl shadow-xl py-1.5 z-30 text-left text-xs`}
+                            >
+                              {isPublished && (
+                                <Link
+                                  href={`/article/${article.slug}`}
+                                  target="_blank"
+                                  onClick={() => setOpenMenuId(null)}
+                                  className="block w-full px-3.5 py-2 text-gray-700 hover:bg-gray-50 hover:text-navy"
+                                >
+                                  View Live
+                                </Link>
+                              )}
+
+                              {isScheduled ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenMenuId(null);
+                                      setArticleToPublishNow(article);
+                                    }}
+                                    className="block w-full text-left px-3.5 py-2 text-navy font-semibold hover:bg-gray-50 cursor-pointer"
+                                  >
+                                    Publish Now
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenMenuId(null);
+                                      void handleStatusChange(article, "draft");
+                                    }}
+                                    className="block w-full text-left px-3.5 py-2 text-amber-800 hover:bg-amber-50 cursor-pointer"
+                                  >
+                                    Cancel Schedule
+                                  </button>
+                                </>
+                              ) : isPublished ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    void handleStatusChange(article, "draft");
+                                  }}
+                                  className="block w-full text-left px-3.5 py-2 text-gray-700 hover:bg-gray-50 cursor-pointer"
+                                >
+                                  Unpublish
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    void handleStatusChange(article, "published");
+                                  }}
+                                  className="block w-full text-left px-3.5 py-2 text-navy font-semibold hover:bg-gray-50 cursor-pointer"
+                                >
+                                  Publish Now
+                                </button>
+                              )}
+
+                              <div className="my-1 border-t border-gray-100" />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  setArticleToDelete(article);
+                                }}
+                                className="block w-full text-left px-3.5 py-2 text-red-600 hover:bg-red-50 cursor-pointer"
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -387,6 +492,46 @@ export default function ArticlesTable({ initialArticles }: ArticlesTableProps) {
           </div>
         )}
       </div>
+
+      {/* Publish Now Confirmation Modal for Scheduled Article */}
+      {articleToPublishNow && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy/60 backdrop-blur-xs"
+        >
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-gray-100 space-y-4">
+            <h3 className="font-playfair font-bold text-xl text-navy">
+              Publish Scheduled Article Immediately?
+            </h3>
+            <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
+              <strong className="text-navy">&ldquo;{articleToPublishNow.title}&rdquo;</strong> is scheduled for{" "}
+              <span className="font-semibold text-indigo-800">
+                {formatIstDateTime(articleToPublishNow.scheduledPublishAt)}
+              </span>
+              . Publishing now will cancel the schedule and make it publicly visible immediately.
+            </p>
+            <div className="flex items-center gap-3 pt-2">
+              <button
+                type="button"
+                disabled={togglingId === articleToPublishNow.id}
+                onClick={() => setArticleToPublishNow(null)}
+                className="flex-1 py-2.5 px-4 rounded-lg border border-gray-300 text-gray-700 text-xs font-semibold hover:bg-gray-50 transition-colors cursor-pointer"
+              >
+                Keep Scheduled
+              </button>
+              <button
+                type="button"
+                disabled={togglingId === articleToPublishNow.id}
+                onClick={() => handleStatusChange(articleToPublishNow, "published")}
+                className="flex-1 py-2.5 px-4 rounded-lg bg-navy hover:bg-navy/90 text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {togglingId === articleToPublishNow.id ? "Publishing..." : "Yes, Publish Now"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Delete Confirmation Modal */}
       {articleToDelete && (

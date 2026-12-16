@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { Metadata } from "next";
+import { permanentRedirect } from "next/navigation";
 import prisma from "@/lib/prisma";
+import { getPublicArticleWhere } from "@/lib/visibility";
 import ArticleCard from "@/components/public/ArticleCard";
 import { t } from "@/lib/i18n";
 import {
@@ -9,6 +11,7 @@ import {
   getBaseUrl,
   getOrganizationNode,
   buildBreadcrumbList,
+  serializeJsonLd,
 } from "@/lib/seo";
 
 export const revalidate = 300;
@@ -61,16 +64,23 @@ export async function generateMetadata({
 
 export default async function TopStoriesPage({ searchParams }: TopStoriesPageProps) {
   const { page } = await searchParams;
+  if (page === "1") {
+    permanentRedirect("/top-stories");
+  }
   const currentPage = Math.max(1, parseInt(page || "1", 10) || 1);
   const skip = (currentPage - 1) * ITEMS_PER_PAGE;
 
   const isHi = false;
   const lang = "en";
 
+  const publicWhere = getPublicArticleWhere();
+
   // Query top stories (isTopStory: true or isFeatured: true first, ordered by priority)
   const whereCondition = {
-    status: "published",
-    OR: [{ isTopStory: true }, { isFeatured: true }],
+    AND: [
+      publicWhere,
+      { OR: [{ isTopStory: true }, { isFeatured: true }] },
+    ],
   };
 
   let [articles, totalCount] = await Promise.all([
@@ -97,7 +107,7 @@ export default async function TopStoriesPage({ searchParams }: TopStoriesPagePro
     const existingIds = articles.map((a) => a.id);
     const supplementalArticles = await prisma.article.findMany({
       where: {
-        status: "published",
+        ...publicWhere,
         id: { notIn: existingIds },
       },
       include: {
@@ -141,7 +151,7 @@ export default async function TopStoriesPage({ searchParams }: TopStoriesPagePro
     <div className="min-h-screen bg-background pb-16 font-sans">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(topStoriesJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(topStoriesJsonLd) }}
       />
       {/* Breadcrumb Strip */}
       <div className="bg-white border-b border-gray-200 shadow-2xs">
@@ -198,7 +208,7 @@ export default async function TopStoriesPage({ searchParams }: TopStoriesPagePro
           <div className="mt-10 flex items-center justify-center gap-2">
             {currentPage > 1 && (
               <Link
-                href={`/top-stories?page=${currentPage - 1}`}
+                href={currentPage === 2 ? "/top-stories" : `/top-stories?page=${currentPage - 1}`}
                 className="px-3.5 py-1.5 border border-gray-300 rounded text-xs font-semibold text-gray-700 hover:bg-gray-50 transition-colors"
               >
                 Previous

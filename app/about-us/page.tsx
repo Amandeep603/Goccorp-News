@@ -16,6 +16,7 @@ import {
   SITE_NAME,
   DEFAULT_OG_IMAGE,
   getAboutPageStructuredData,
+  serializeJsonLd,
 } from "@/lib/seo";
 
 const PAGE_TITLE = "About Us";
@@ -118,7 +119,7 @@ export default function AboutUsPage() {
     <div className="w-full bg-background min-h-screen pb-16 font-sans">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
       />
 
       <PageBreadcrumbs
@@ -139,7 +140,7 @@ export default function AboutUsPage() {
               About Us
             </h1>
             <p className="mt-3.5 text-base sm:text-lg text-slate-200 leading-relaxed">
-              GovCorp News is a digital news platform covering developments across India&apos;s public sector, government institutions and corporate landscape.
+              GovCorp News is an independent digital news platform covering developments across India&apos;s public sector, government institutions and corporate landscape.
             </p>
           </div>
         </div>
@@ -249,6 +250,58 @@ export default function AboutUsPage() {
                 </Link>
               );
             })}
+          </div>
+        </section>
+
+        {/* Editorial Transparency & Governance Standards */}
+        <section
+          aria-labelledby="standards-heading"
+          className="bg-white border border-gray-200 border-t-2 border-t-saffron rounded-xs p-6 sm:p-8"
+        >
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 mb-4 border-b border-gray-200">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-saffron mb-1">
+                Publisher Transparency
+              </p>
+              <h2 id="standards-heading" className="font-playfair text-xl sm:text-2xl font-bold text-navy">
+                Independent Status &amp; Editorial Standards
+              </h2>
+            </div>
+            <Link
+              href="/authors"
+              className="text-xs font-bold uppercase tracking-wider text-navy hover:text-saffron transition-colors shrink-0"
+            >
+              Meet Contributors &amp; Editorial Desk →
+            </Link>
+          </div>
+          <p className="text-sm text-gray-700 leading-relaxed max-w-4xl">
+            GovCorp News operates as an independent digital news publication and is not an official publication or representative of any government ministry, PSU, CPSE, or corporate organisation unless expressly stated. Review our public governance commitments below:
+          </p>
+          <div className="mt-4 flex flex-wrap gap-2.5">
+            <Link
+              href="/editorial-policy"
+              className="px-3.5 py-2 text-xs font-semibold rounded-xs border border-gray-200 bg-slate-50 text-navy hover:border-navy transition-colors"
+            >
+              Editorial Policy
+            </Link>
+            <Link
+              href="/corrections-policy"
+              className="px-3.5 py-2 text-xs font-semibold rounded-xs border border-gray-200 bg-slate-50 text-navy hover:border-navy transition-colors"
+            >
+              Corrections Policy
+            </Link>
+            <Link
+              href="/disclaimer"
+              className="px-3.5 py-2 text-xs font-semibold rounded-xs border border-gray-200 bg-slate-50 text-navy hover:border-navy transition-colors"
+            >
+              Disclaimer
+            </Link>
+            <Link
+              href="/advertising-disclosure"
+              className="px-3.5 py-2 text-xs font-semibold rounded-xs border border-gray-200 bg-slate-50 text-navy hover:border-navy transition-colors"
+            >
+              Advertising &amp; Sponsorship Disclosure
+            </Link>
           </div>
         </section>
 

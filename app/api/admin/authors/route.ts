@@ -44,7 +44,7 @@ export async function POST(req: Request) {
       );
     }
 
-    let baseSlug = (body.slug?.trim() || name.trim())
+    const baseSlug = (body.slug?.trim() || name.trim())
       .toLowerCase()
       .replace(/[^\w\s-]/g, "")
       .replace(/[\s_-]+/g, "-")

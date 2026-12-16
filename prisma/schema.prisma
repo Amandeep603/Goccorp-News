@@ -76,9 +76,41 @@ model Article {
   company     Company?  @relation(fields: [companyId], references: [id])
   tagIds      String[]  @db.ObjectId
   tags        Tag[]     @relation(fields: [tagIds], references: [id])
-  isFeatured    Boolean   @default(false)
-  isTopStory    Boolean   @default(false)
-  topStoryOrder Int       @default(0)
+  isFeatured           Boolean   @default(false)
+  isTopStory           Boolean   @default(false)
+  topStoryOrder        Int       @default(0)
+  scheduledPublishAt   DateTime?
+  scheduledAt          DateTime?
+  scheduledById        String?   @db.ObjectId
+  scheduledByEmail     String?
+  publishLockUntil     DateTime?
+  lastPublishAttemptAt DateTime?
+  publishError         String?
+  seoTitle             String?
+  seoDescription       String?
+  focusKeyword         String?
+  canonicalUrl         String?
+  ogTitle              String?
+  ogDescription        String?
+  ogImageUrl           String?
+  imageAlt             String?
+  sourceAttribution    String?
+  imageCredit          String?
+  isSponsored          Boolean   @default(false)
+  sponsorName          String?
+  sponsorDisclosure    String?
+
+  @@index([status, scheduledPublishAt])
+  @@index([status, publishedAt])
+}
+
+model ArticleSlugRedirect {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  oldSlug   String   @unique
+  articleId String   @db.ObjectId
+  createdAt DateTime @default(now())
+
+  @@index([articleId])
 }
 
 enum ContactEnquiryType {
@@ -162,4 +194,39 @@ model EmailDispatchQuotaLog {
 
   @@index([status, createdAt])
   @@index([createdAt])
+}
+
+model MediaAsset {
+  id              String   @id @default(auto()) @map("_id") @db.ObjectId
+  url             String   @unique
+  publicId        String?
+  storageProvider String   @default("cloudinary")
+  filename        String
+  mimeType        String
+  sizeBytes       Int
+  width           Int?
+  height          Int?
+  altText         String?
+  caption         String?
+  credit          String?
+  uploadedById    String?  @db.ObjectId
+  uploadedByEmail String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([createdAt])
+  @@index([filename])
+}
+
+model ArticlePreview {
+  id             String   @id @default(auto()) @map("_id") @db.ObjectId
+  tokenHash      String   @unique
+  articleId      String?  @db.ObjectId
+  payloadJson    String
+  createdById    String?  @db.ObjectId
+  createdByEmail String?
+  expiresAt      DateTime
+  createdAt      DateTime @default(now())
+
+  @@index([expiresAt])
 }

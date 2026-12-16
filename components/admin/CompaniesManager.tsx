@@ -570,7 +570,7 @@ export default function CompaniesManager({ initialCompanies }: CompaniesManagerP
             </div>
 
             <p className="text-xs text-gray-600 leading-relaxed">
-              Are you sure you want to delete <span className="font-semibold text-navy">"{companyToDelete.name}"</span>?
+              Are you sure you want to delete <span className="font-semibold text-navy">&ldquo;{companyToDelete.name}&rdquo;</span>?
             </p>
 
             {(companyToDelete._count?.articles ?? 0) > 0 && (

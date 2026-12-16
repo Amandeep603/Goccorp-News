@@ -1,11 +1,22 @@
 import NextAuth from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { getRequiredAuthSecret } from "@/lib/authConfig";
 
 const nextAuthHandler = NextAuth(authOptions);
 
-export { nextAuthHandler as GET };
+export async function GET(
+  req: Request,
+  ctx: { params: Promise<{ nextauth: string[] }> }
+) {
+  getRequiredAuthSecret();
+  return nextAuthHandler(req, ctx);
+}
 
-export async function POST(req: Request, ctx: any) {
+export async function POST(
+  req: Request,
+  ctx: { params: Promise<{ nextauth: string[] }> }
+) {
+  getRequiredAuthSecret();
   const url = new URL(req.url);
 
   // Apply rate limiting specifically to signin and callback login attempts

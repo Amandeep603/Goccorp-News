@@ -51,8 +51,9 @@ async function main() {
         });
         console.log(`  -> Successfully migrated to: ${result.secure_url}`);
         totalMigrated++;
-      } catch (err: any) {
-        console.error(`  -> ERROR migrating Article [${article.id}]:`, err?.message || err);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error(`  -> ERROR migrating Article [${article.id}]:`, msg);
         totalFailed++;
       }
     }
@@ -81,8 +82,9 @@ async function main() {
         });
         console.log(`  -> Successfully migrated to: ${result.secure_url}`);
         totalMigrated++;
-      } catch (err: any) {
-        console.error(`  -> ERROR migrating Author [${author.id}]:`, err?.message || err);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error(`  -> ERROR migrating Author [${author.id}]:`, msg);
         totalFailed++;
       }
     }
@@ -111,8 +113,9 @@ async function main() {
         });
         console.log(`  -> Successfully migrated to: ${result.secure_url}`);
         totalMigrated++;
-      } catch (err: any) {
-        console.error(`  -> ERROR migrating Company [${company.id}]:`, err?.message || err);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error(`  -> ERROR migrating Company [${company.id}]:`, msg);
         totalFailed++;
       }
     }

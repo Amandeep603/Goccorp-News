@@ -1,29 +1,31 @@
 import type { MetadataRoute } from "next";
 import prisma from "@/lib/prisma";
 import { getBaseUrl } from "@/lib/seo";
+import { getPublicArticleWhere } from "@/lib/visibility";
 
 export const revalidate = 3600;
 
 const LEGAL_LAST_UPDATED = new Date("2026-11-25T00:00:00.000Z");
+const POLICY_LAST_UPDATED = new Date("2026-12-16T00:00:00.000Z");
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = getBaseUrl();
 
-  // Fetch published articles with category & author IDs to compute accurate lastModified values
-  const [categories, articles, authors] = await Promise.all([
+  // Fetch published articles with category, author & company IDs to compute accurate lastModified values
+  const [categories, articles, authors, companies] = await Promise.all([
     prisma.category.findMany({
       include: {
         parent: true,
       },
     }),
     prisma.article.findMany({
-      where: {
-        status: "published",
-      },
+      where: getPublicArticleWhere(),
       select: {
         slug: true,
+        canonicalUrl: true,
         categoryId: true,
         authorId: true,
+        companyId: true,
         isTopStory: true,
         isFeatured: true,
         updatedAt: true,
@@ -43,6 +45,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         slug: true,
       },
     }),
+    prisma.company.findMany({
+      select: {
+        id: true,
+        slug: true,
+      },
+    }),
   ]);
 
   const getArticleDate = (a: {
@@ -51,11 +59,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     createdAt: Date;
   }) => a.updatedAt || a.publishedAt || a.createdAt;
 
-  // Track latest article date globally, per category, and per author
+  // Track latest article date globally, per category, per author, and per company
   let latestPublishedDate: Date | undefined;
   let latestTopStoryDate: Date | undefined;
   const latestByCategory = new Map<string, Date>();
   const latestByAuthor = new Map<string, Date>();
+  const latestByCompany = new Map<string, Date>();
 
   for (const article of articles) {
     const dt = getArticleDate(article);
@@ -75,6 +84,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       const prev = latestByAuthor.get(article.authorId);
       if (!prev || dt > prev) {
         latestByAuthor.set(article.authorId, dt);
+      }
+    }
+    if (article.companyId) {
+      const prev = latestByCompany.get(article.companyId);
+      if (!prev || dt > prev) {
+        latestByCompany.set(article.companyId, dt);
       }
     }
   }
@@ -132,13 +147,43 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.6,
     },
     {
+      url: `${baseUrl}/authors`,
+      ...(latestPublishedDate ? { lastModified: latestPublishedDate } : {}),
+      changeFrequency: "weekly",
+      priority: 0.6,
+    },
+    {
       url: `${baseUrl}/contact-us`,
       changeFrequency: "monthly",
       priority: 0.6,
     },
     {
+      url: `${baseUrl}/editorial-policy`,
+      lastModified: POLICY_LAST_UPDATED,
+      changeFrequency: "yearly",
+      priority: 0.5,
+    },
+    {
+      url: `${baseUrl}/corrections-policy`,
+      lastModified: POLICY_LAST_UPDATED,
+      changeFrequency: "yearly",
+      priority: 0.5,
+    },
+    {
+      url: `${baseUrl}/disclaimer`,
+      lastModified: POLICY_LAST_UPDATED,
+      changeFrequency: "yearly",
+      priority: 0.4,
+    },
+    {
+      url: `${baseUrl}/advertising-disclosure`,
+      lastModified: POLICY_LAST_UPDATED,
+      changeFrequency: "yearly",
+      priority: 0.4,
+    },
+    {
       url: `${baseUrl}/privacy-policy`,
-      lastModified: LEGAL_LAST_UPDATED,
+      lastModified: POLICY_LAST_UPDATED,
       changeFrequency: "yearly",
       priority: 0.4,
     },
@@ -150,9 +195,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     },
   ];
 
-  // 2. Valid Public Categories & Subcategories
+  // 2. Valid Public Categories & Subcategories (exclude stub/empty categories)
   const categoryRoutes: MetadataRoute.Sitemap = categories
-    .filter((cat) => cat.slug !== "home" && cat.slug !== "hindi-news")
+    .filter(
+      (cat) =>
+        cat.slug !== "home" &&
+        cat.slug !== "hindi-news" &&
+        cat.slug !== "more" &&
+        Boolean(getCategoryLastModified(cat.id))
+    )
     .map((cat) => {
       const path = cat.parent ? `/${cat.parent.slug}/${cat.slug}` : `/${cat.slug}`;
       const catLastMod = getCategoryLastModified(cat.id);
@@ -164,13 +215,20 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       };
     });
 
-  // 3. Published Articles ONLY (excludes drafts)
-  const articleRoutes: MetadataRoute.Sitemap = articles.map((article) => ({
-    url: `${baseUrl}/article/${article.slug}`,
-    lastModified: getArticleDate(article),
-    changeFrequency: "weekly",
-    priority: 0.8,
-  }));
+  // 3. Published canonical Articles ONLY (excludes drafts, scheduled, and external-canonical syndication)
+  const articleRoutes: MetadataRoute.Sitemap = articles
+    .filter(
+      (article) =>
+        !article.canonicalUrl ||
+        article.canonicalUrl.startsWith(baseUrl) ||
+        article.canonicalUrl.startsWith("/")
+    )
+    .map((article) => ({
+      url: `${baseUrl}/article/${article.slug}`,
+      lastModified: getArticleDate(article),
+      changeFrequency: "weekly",
+      priority: 0.8,
+    }));
 
   // 4. Authors (with valid slugs)
   const authorRoutes: MetadataRoute.Sitemap = authors
@@ -185,10 +243,24 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       };
     });
 
+  // 5. Company Profile Pages
+  const companyRoutes: MetadataRoute.Sitemap = companies
+    .filter((c) => c.slug && c.slug.trim() !== "")
+    .map((company) => {
+      const companyLastMod = latestByCompany.get(company.id);
+      return {
+        url: `${baseUrl}/company/${company.slug}`,
+        ...(companyLastMod ? { lastModified: companyLastMod } : {}),
+        changeFrequency: "weekly",
+        priority: 0.65,
+      };
+    });
+
   return [
     ...staticRoutes,
     ...categoryRoutes,
     ...articleRoutes,
     ...authorRoutes,
+    ...companyRoutes,
   ];
 }

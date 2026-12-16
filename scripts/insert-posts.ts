@@ -58,8 +58,8 @@ async function main() {
     console.log("Using author:", author.name);
   }
 
-  // Check companies if available
-  const rbiCompany = await prisma.company.findFirst({
+  // Verify Company connectivity if needed later without leaving unused bindings
+  await prisma.company.findFirst({
     where: { name: { contains: "Bank", mode: "insensitive" } },
   });
 

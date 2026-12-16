@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { Metadata } from "next";
+import { permanentRedirect } from "next/navigation";
 import prisma from "@/lib/prisma";
+import { getPublicArticleWhere } from "@/lib/visibility";
 import ArticleCard from "@/components/public/ArticleCard";
 import {
   SITE_NAME,
@@ -8,6 +10,7 @@ import {
   getBaseUrl,
   getOrganizationNode,
   buildBreadcrumbList,
+  serializeJsonLd,
 } from "@/lib/seo";
 
 export const revalidate = 300;
@@ -64,6 +67,9 @@ export async function generateMetadata({
 
 export default async function HindiNewsPage({ searchParams }: HindiNewsPageProps) {
   const { page } = await searchParams;
+  if (page === "1") {
+    permanentRedirect("/hindi-news");
+  }
   const currentPage = Math.max(1, parseInt(page || "1", 10) || 1);
   const skip = (currentPage - 1) * ITEMS_PER_PAGE;
 
@@ -87,14 +93,16 @@ export default async function HindiNewsPage({ searchParams }: HindiNewsPageProps
     ? [hindiCategory.id, ...hindiCategory.children.map((c) => c.id)]
     : [];
 
+  const publicWhere = getPublicArticleWhere();
+
   // 2. Fetch only articles published in this category
   const whereCondition = categoryIds.length > 0
     ? {
-        status: "published",
+        ...publicWhere,
         categoryId: { in: categoryIds },
       }
     : {
-        status: "published",
+        ...publicWhere,
         category: {
           slug: "hindi-news",
         },
@@ -144,7 +152,7 @@ export default async function HindiNewsPage({ searchParams }: HindiNewsPageProps
     <div className="min-h-screen bg-background pb-16 font-sans">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(hindiJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(hindiJsonLd) }}
       />
       {/* Breadcrumb Strip */}
       <div className="bg-white border-b border-gray-200 shadow-2xs">
@@ -239,7 +247,7 @@ export default async function HindiNewsPage({ searchParams }: HindiNewsPageProps
           <div className="mt-10 flex items-center justify-center gap-2 notranslate" translate="no">
             {currentPage > 1 && (
               <Link
-                href={`/hindi-news?page=${currentPage - 1}`}
+                href={currentPage === 2 ? "/hindi-news" : `/hindi-news?page=${currentPage - 1}`}
                 className="px-3.5 py-1.5 border border-gray-300 rounded text-xs font-semibold text-gray-700 hover:bg-gray-50 transition-colors"
               >
                 &larr; पिछला पृष्ठ

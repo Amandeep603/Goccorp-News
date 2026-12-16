@@ -401,7 +401,7 @@ export default function TagsManager({ initialTags }: TagsManagerProps) {
             </div>
 
             <p className="text-xs text-gray-600 leading-relaxed">
-              Are you sure you want to delete tag <span className="font-semibold text-navy">"#{tagToDelete.name}"</span>?
+              Are you sure you want to delete tag <span className="font-semibold text-navy">&ldquo;#{tagToDelete.name}&rdquo;</span>?
             </p>
 
             {((tagToDelete._count?.articles ?? 0) > 0 || (tagToDelete.articleIds?.length ?? 0) > 0) && (

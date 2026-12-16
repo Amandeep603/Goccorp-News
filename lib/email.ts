@@ -98,6 +98,16 @@ export function getEmailConfigStatus(): EmailConfigStatus {
   ).trim();
   const requestedProvider = (process.env.EMAIL_PROVIDER || "").trim().toLowerCase();
 
+  if (requestedProvider === "none" || requestedProvider === "disabled") {
+    return {
+      configured: false,
+      provider: "none",
+      fromAddress,
+      adminRecipient,
+      reason: "Email delivery is disabled (EMAIL_PROVIDER=none).",
+    };
+  }
+
   const { settings: smtpSettings, missingFields: smtpMissing } = getSmtpSettings();
   const smtpConfigured = Boolean(fromAddress && smtpSettings);
 
@@ -218,6 +228,8 @@ export function createSmtpTransporter(): Transporter {
         rejectUnauthorized: true,
         minVersion: "TLSv1.2",
       },
+      disableFileAccess: true,
+      disableUrlAccess: true,
       connectionTimeout: 10000,
       greetingTimeout: 10000,
       socketTimeout: 15000,

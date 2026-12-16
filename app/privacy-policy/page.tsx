@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import LegalPageLayout, { type LegalTocItem } from "@/components/public/LegalPageLayout";
 import {
   SITE_NAME,
@@ -72,13 +73,14 @@ export default function PrivacyPolicyPage() {
     path: "/privacy-policy",
     name: PAGE_TITLE,
     description: PAGE_DESCRIPTION,
-    dateModified: "2026-12-03",
+    dateModified: "2026-12-16",
   });
 
   return (
     <LegalPageLayout
       title="Privacy Policy"
-      lastUpdated="3 December 2026"
+      lastUpdated="16 December 2026"
+      lastUpdatedIso="2026-12-16"
       breadcrumbLabel="Privacy Policy"
       tocItems={TOC_ITEMS}
       jsonLd={jsonLd}
@@ -177,7 +179,7 @@ export default function PrivacyPolicyPage() {
               <strong>Google Analytics 4 (Optional Consent-Based Cookie Analytics):</strong> Public pages support Google Analytics 4 (Measurement ID <code className="text-xs font-mono bg-slate-100 px-1 py-0.5 rounded-xs">G-ZY1TQ4CJX1</code>) with Google Consent Mode v2 enabled. Non-essential GA4 tracking and cookies remain denied by default and activate only if you click <strong>Accept Analytics</strong>. When enabled, GA4 helps us understand aggregated page views, article engagement, sessions, device categories and referral sources.
             </li>
             <li>
-              <strong>Advertising Cookies (Currently Disabled):</strong> Advertising storage, Google signals and ad personalisation signals remain denied and disabled until an advertising service is approved and configured.
+              <strong>Advertising Cookies &amp; Consent Management (Disabled by Default):</strong> Programmatic third-party advertising storage (<code className="text-xs font-mono bg-slate-100 px-1 py-0.5 rounded-xs">ad_storage</code>, <code className="text-xs font-mono bg-slate-100 px-1 py-0.5 rounded-xs">ad_user_data</code>, <code className="text-xs font-mono bg-slate-100 px-1 py-0.5 rounded-xs">ad_personalization</code>) remains denied and advertising scripts remain disabled unless an advertising service such as Google AdSense is approved and configured. Where programmatic advertising is enabled for visitors in the EEA, UK, or Switzerland, consent will be requested through a Google-certified Consent Management Platform (CMP) rather than relying solely on our basic analytics banner.
             </li>
           </ul>
           <p>
@@ -214,7 +216,11 @@ export default function PrivacyPolicyPage() {
         </h2>
         <div className="space-y-3">
           <p>
-            GovCorp News does not currently serve third-party programmatic advertisements, and advertising consent signals remain disabled by default. Where third-party advertising providers such as Google AdSense are integrated in the future, this policy and consent controls will apply accordingly.
+            GovCorp News does not currently serve third-party programmatic advertisements, and advertising consent signals remain disabled by default. Where third-party advertising providers such as Google AdSense are integrated and enabled in the future, this policy, our{" "}
+            <Link href="/advertising-disclosure" className={linkClass}>
+              Advertising and Sponsorship Disclosure
+            </Link>
+            , and applicable consent controls (including Google-certified CMP / TCF v2.2 messaging for EEA, UK, and Swiss visitors) will apply accordingly.
           </p>
           <p>
             Third-party advertising providers, including Google, may use cookies, web beacons, IP addresses or similar technologies to serve advertisements based on users&apos; previous visits to this website or other websites.

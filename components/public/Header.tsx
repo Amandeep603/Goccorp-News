@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useSyncExternalStore } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
@@ -29,28 +29,38 @@ export interface HeaderProps {
   initialNavItems?: NavItem[];
 }
 
+const emptySubscribe = () => () => {};
+const getServerLanguageSnapshot = (): "En" | "Hi" => "En";
+const getClientLanguageSnapshot = (): "En" | "Hi" =>
+  typeof document !== "undefined" && document.cookie.includes("googtrans=/en/hi")
+    ? "Hi"
+    : "En";
+
 export default function Header({ initialNavItems = [] }: HeaderProps = {}) {
   const pathname = usePathname();
-  const [navItems, setNavItems] = useState<NavItem[]>(initialNavItems);
+  const [prevPathname, setPrevPathname] = useState(pathname);
+  const [fetchedNavItems, setFetchedNavItems] = useState<NavItem[]>([]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
   const [mobileOpenDropdown, setMobileOpenDropdown] = useState<string | null>(null);
-  const [selectedLanguage, setSelectedLanguage] = useState<"En" | "Hi">("En");
   const [searchOpen, setSearchOpen] = useState(false);
 
-  // Sync state if initialNavItems changes
-  useEffect(() => {
-    if (initialNavItems && initialNavItems.length > 0) {
-      setNavItems(initialNavItems);
-    }
-  }, [initialNavItems]);
+  const selectedLanguage = useSyncExternalStore(
+    emptySubscribe,
+    getClientLanguageSnapshot,
+    getServerLanguageSnapshot
+  );
 
-  // Reset dropdowns and mobile menu on route change
-  useEffect(() => {
+  // Reset dropdowns and mobile menu cleanly when route changes (React derived-state pattern)
+  if (prevPathname !== pathname) {
+    setPrevPathname(pathname);
     setOpenDropdown(null);
     setMobileOpenDropdown(null);
     setMobileMenuOpen(false);
-  }, [pathname]);
+  }
+
+  const navItems =
+    initialNavItems && initialNavItems.length > 0 ? initialNavItems : fetchedNavItems;
 
   // Fetch from Category API only if initial items were missing on mount
   useEffect(() => {
@@ -60,25 +70,20 @@ export default function Header({ initialNavItems = [] }: HeaderProps = {}) {
       try {
         const res = await fetch("/api/categories");
         if (res.ok) {
-          const data = await res.json();
+          const data = (await res.json()) as { navItems?: NavItem[] };
           if (data.navItems && data.navItems.length > 0 && isMounted) {
-            setNavItems(data.navItems);
+            setFetchedNavItems(data.navItems);
           }
         }
       } catch (err) {
         console.error("Live category fetch error in header:", err);
       }
     }
-    loadLiveNavItems();
+    void loadLiveNavItems();
     return () => {
       isMounted = false;
     };
   }, [navItems.length]);
-
-  useEffect(() => {
-    const isHindi = document.cookie.includes("googtrans=/en/hi");
-    setSelectedLanguage(isHindi ? "Hi" : "En");
-  }, []);
 
   const handleLanguageChange = (lang: "En" | "Hi") => {
     if (lang === "Hi") {

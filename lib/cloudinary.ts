@@ -18,6 +18,10 @@ export function isCloudinaryConfigured(): boolean {
 export interface CloudinaryUploadResult {
   secure_url: string;
   public_id: string;
+  width?: number;
+  height?: number;
+  bytes?: number;
+  format?: string;
 }
 
 export async function uploadBufferToCloudinary(
@@ -25,7 +29,7 @@ export async function uploadBufferToCloudinary(
   publicId?: string
 ): Promise<CloudinaryUploadResult> {
   return new Promise((resolve, reject) => {
-    const options: Record<string, any> = {
+    const options: Record<string, unknown> = {
       folder: "goccorp-news",
       resource_type: "image",
       transformation: [
@@ -46,12 +50,25 @@ export async function uploadBufferToCloudinary(
         resolve({
           secure_url: result.secure_url,
           public_id: result.public_id,
+          width: typeof result.width === "number" ? result.width : undefined,
+          height: typeof result.height === "number" ? result.height : undefined,
+          bytes: typeof result.bytes === "number" ? result.bytes : undefined,
+          format: typeof result.format === "string" ? result.format : undefined,
         });
       }
     );
 
     uploadStream.end(buffer);
   });
+}
+
+export async function deleteFromCloudinary(publicId: string): Promise<boolean> {
+  if (!publicId || !isCloudinaryConfigured()) return false;
+  const result = await cloudinary.uploader.destroy(publicId, {
+    resource_type: "image",
+    invalidate: true,
+  });
+  return result?.result === "ok" || result?.result === "not found";
 }
 
 export async function uploadUrlToCloudinary(

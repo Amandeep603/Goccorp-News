@@ -12,7 +12,6 @@ async function main() {
   console.log("Includes data-social-embed:", content.includes("data-social-embed"));
 
   const startRegex = /<div\s+[^>]*data-social-embed[^>]*>/gi;
-  let lastIndex = 0;
   let match: RegExpExecArray | null;
 
   while ((match = startRegex.exec(content)) !== null) {
@@ -47,7 +46,6 @@ async function main() {
       }
     }
 
-    lastIndex = searchPos;
     startRegex.lastIndex = searchPos;
   }
 }

@@ -181,7 +181,7 @@ export default function SocialEmbedRenderer({ platform, url }: SocialEmbedRender
               boxShadow: "0 1px 3px 0 rgba(0, 0, 0, 0.05)",
               margin: "1px auto",
               maxWidth: "540px",
-              minWidth: "326px",
+              minWidth: "min(326px, 100%)",
               padding: 0,
               width: "100%",
             }}

@@ -9,7 +9,7 @@ export async function POST(req: Request) {
     if (!auth.authorized || !auth.session?.user?.email) {
       return auth.errorResponse || NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    const session = auth.session;
+    const userEmail = auth.session.user.email;
 
     const { newPassword } = await req.json();
 
@@ -23,7 +23,7 @@ export async function POST(req: Request) {
     const hashedPassword = await bcrypt.hash(newPassword, 12);
 
     await prisma.adminUser.update({
-      where: { email: session.user.email },
+      where: { email: userEmail },
       data: {
         password: hashedPassword,
         mustChangePassword: false,

@@ -4,6 +4,13 @@ export const CONSENT_CHANGE_EVENT = "govcorp:cookie-consent-changed";
 
 export type AnalyticsConsentStatus = "unset" | "granted" | "denied";
 
+export interface AdConsentSnapshot {
+  adStorageGranted: boolean;
+  adUserDataGranted: boolean;
+  adPersonalizationGranted: boolean;
+  source: "default-denied" | "tcf-cmp";
+}
+
 export interface StoredCookieConsent {
   version: 1;
   analytics: boolean;
@@ -241,7 +248,92 @@ export function shouldBlockAnalyticsRequest(params: {
 declare global {
   interface Window {
     __govcorpTransportGuardInstalled?: boolean;
+    __govcorpCmpAdConsent?: AdConsentSnapshot;
+    __tcfapi?: (
+      command: string,
+      version: number,
+      callback: (tcData: unknown, success: boolean) => void,
+      parameter?: unknown
+    ) => void;
+    googlefc?: {
+      callbackQueue?: Array<() => void>;
+      showRevocationMessage?: () => void;
+    };
   }
+}
+
+export function readAdConsentSnapshot(): AdConsentSnapshot {
+  if (typeof window !== "undefined" && window.__govcorpCmpAdConsent) {
+    return window.__govcorpCmpAdConsent;
+  }
+  return {
+    adStorageGranted: false,
+    adUserDataGranted: false,
+    adPersonalizationGranted: false,
+    source: "default-denied",
+  };
+}
+
+/**
+ * Integrates with Google's certified CMP (AdSense Privacy & Messaging) or any
+ * IAB TCF v2.2 CMP via window.__tcfapi when present.
+ * Our custom analytics banner is NOT a certified CMP and never grants ad storage on its own.
+ */
+export function evaluateTcfConsentSnapshot(tcData: unknown): AdConsentSnapshot {
+  const data = tcData as {
+    gdprApplies?: boolean;
+    eventStatus?: string;
+    purpose?: { consents?: Record<string, boolean> };
+  } | null;
+
+  if (!data) {
+    return {
+      adStorageGranted: false,
+      adUserDataGranted: false,
+      adPersonalizationGranted: false,
+      source: "default-denied",
+    };
+  }
+
+  // Outside EEA/UK/CH where GDPR/TCF does not apply per CMP geo-detection
+  if (data.gdprApplies === false) {
+    return {
+      adStorageGranted: true,
+      adUserDataGranted: true,
+      adPersonalizationGranted: true,
+      source: "tcf-cmp",
+    };
+  }
+
+  const consents = data.purpose?.consents || {};
+  const purpose1 = Boolean(consents["1"]); // Store/access information on a device
+  const purpose3 = Boolean(consents["3"]); // Create profiles for personalised ads
+  const purpose4 = Boolean(consents["4"]); // Use profiles to select personalised ads
+  const purpose7 = Boolean(consents["7"]); // Measure ad performance
+
+  return {
+    adStorageGranted: purpose1,
+    adUserDataGranted: purpose1 && purpose7,
+    adPersonalizationGranted: purpose1 && purpose3 && purpose4,
+    source: "tcf-cmp",
+  };
+}
+
+export function openCertifiedCmpPreferencesIfPresent(): boolean {
+  if (typeof window === "undefined") return false;
+  if (window.googlefc && typeof window.googlefc.showRevocationMessage === "function") {
+    window.googlefc.showRevocationMessage();
+    return true;
+  }
+  if (typeof window.__tcfapi === "function") {
+    try {
+      window.__tcfapi("displayConsentUi", 2, () => {});
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 
 /**

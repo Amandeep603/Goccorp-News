@@ -516,7 +516,7 @@ export default function AuthorsManager({ initialAuthors }: AuthorsManagerProps) 
             </div>
 
             <p className="text-xs text-gray-600 leading-relaxed">
-              Are you sure you want to delete <span className="font-semibold text-navy">"{authorToDelete.name}"</span>?
+              Are you sure you want to delete <span className="font-semibold text-navy">&ldquo;{authorToDelete.name}&rdquo;</span>?
             </p>
 
             {(authorToDelete._count?.articles ?? 0) > 0 && (

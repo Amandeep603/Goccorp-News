@@ -1,5 +1,6 @@
 import prisma from "@/lib/prisma";
 import { getBaseUrl, SITE_NAME } from "@/lib/seo";
+import { getPublicArticleWhere } from "@/lib/visibility";
 
 export const revalidate = 900; // 15 minutes
 
@@ -14,19 +15,26 @@ function escapeXml(value: string): string {
 
 export async function GET() {
   const baseUrl = getBaseUrl();
-  const fortyEightHoursAgo = new Date(Date.now() - 48 * 60 * 60 * 1000);
+  const now = new Date();
+  const fortyEightHoursAgo = new Date(now.getTime() - 48 * 60 * 60 * 1000);
 
   const recentArticles = await prisma.article.findMany({
     where: {
-      status: "published",
-      publishedAt: {
-        gte: fortyEightHoursAgo,
-      },
+      AND: [
+        getPublicArticleWhere(now),
+        {
+          publishedAt: {
+            gte: fortyEightHoursAgo,
+            lte: now,
+          },
+        },
+      ],
     },
     select: {
       slug: true,
       title: true,
       titleHi: true,
+      canonicalUrl: true,
       publishedAt: true,
       createdAt: true,
       category: {
@@ -38,6 +46,12 @@ export async function GET() {
   });
 
   const urlNodes = recentArticles
+    .filter(
+      (article) =>
+        !article.canonicalUrl ||
+        article.canonicalUrl.startsWith(baseUrl) ||
+        article.canonicalUrl.startsWith("/")
+    )
     .map((article) => {
       const isHindi = article.category?.slug === "hindi-news";
       const title = isHindi
