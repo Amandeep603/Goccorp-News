@@ -16,6 +16,7 @@ const cspHeader = `
 
 const nextConfig: NextConfig = {
   htmlLimitedBots: /.*/,
+  skipProxyUrlNormalize: true,
   images: { loader: "custom", loaderFile: "./lib/imageLoader.ts" },
   async redirects() {
     return [

@@ -43,12 +43,9 @@ const KNOWN_STATIC_ROOTS = new Set([
 function rewriteNotFound(req: NextRequest): NextResponse {
   // Rewriting to an unmatched 3-segment path routes Next.js directly to `/_not-found`
   // (`app/not-found.tsx`), guaranteeing a true HTTP 404 status before SSR streaming starts.
-  const url = new URL("/__not-found/404/page", req.url);
-  const internalBindHost = process.env.NEXT_INTERNAL_HOST?.trim();
-  if (internalBindHost && url.hostname === "localhost") {
-    url.hostname = internalBindHost;
-  }
-  const res = NextResponse.rewrite(url);
+  // With `skipProxyUrlNormalize: true`, `req.url` preserves the server's internal bind origin
+  // (`initURL`) so `resolveRoutes` matches origins cleanly behind reverse-proxy TLS.
+  const res = NextResponse.rewrite(new URL("/__not-found/404/page", req.url));
   res.headers.set("X-Robots-Tag", "noindex, nofollow");
   return res;
 }
@@ -88,9 +85,7 @@ export async function proxy(req: NextRequest) {
       const allowedRole = isAllowedAdminRole(token?.role);
 
       if (!hasValidTokenIdentity(token) || !allowedRole) {
-        const loginUrl = req.nextUrl.clone();
-        loginUrl.pathname = "/admin/login";
-        loginUrl.search = "";
+        const loginUrl = new URL("/admin/login", req.url);
         loginUrl.searchParams.set("callbackUrl", req.nextUrl.pathname);
         const loginRedirect = NextResponse.redirect(loginUrl);
         if (hasAnyNextAuthSessionCookie(req)) {
@@ -114,10 +109,7 @@ export async function proxy(req: NextRequest) {
       secureCookie: isSecureSessionCookie(),
     });
     if (hasValidTokenIdentity(token) && isAllowedAdminRole(token.role)) {
-      const adminUrl = req.nextUrl.clone();
-      adminUrl.pathname = "/admin";
-      adminUrl.search = "";
-      return NextResponse.redirect(adminUrl);
+      return NextResponse.redirect(new URL("/admin", req.url));
     }
 
     const requestHeaders = new Headers(req.headers);
@@ -202,10 +194,10 @@ export async function proxy(req: NextRequest) {
           select: { slug: true, status: true, publishedAt: true },
         });
         if (target && isArticlePubliclyVisible(target)) {
-          const targetUrl = req.nextUrl.clone();
-          targetUrl.pathname = `/article/${target.slug}`;
-          targetUrl.search = "";
-          return NextResponse.redirect(targetUrl, 308);
+          return NextResponse.redirect(
+            new URL(`/article/${target.slug}`, req.url),
+            308
+          );
         }
       }
 
