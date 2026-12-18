@@ -245,9 +245,9 @@ export default function TagsManager({ initialTags }: TagsManagerProps) {
                     <tr key={tag.id} className="hover:bg-gray-50/60 transition-colors">
                       {/* Name with pill style */}
                       <td className="py-3.5 px-4">
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-gray-100 text-navy border border-gray-200">
+                        <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold bg-gray-100 text-navy border border-gray-200">
                           <span className="text-gray-400">#</span>
-                          <span>{tag.name}</span>
+                          <span>{tag.name.replace(/^#+/, "")}</span>
                         </span>
                       </td>
 
@@ -401,7 +401,7 @@ export default function TagsManager({ initialTags }: TagsManagerProps) {
             </div>
 
             <p className="text-xs text-gray-600 leading-relaxed">
-              Are you sure you want to delete tag <span className="font-semibold text-navy">&ldquo;#{tagToDelete.name}&rdquo;</span>?
+              Are you sure you want to delete tag <span className="font-semibold text-navy">&ldquo;#{tagToDelete.name.replace(/^#+/, "")}&rdquo;</span>?
             </p>
 
             {((tagToDelete._count?.articles ?? 0) > 0 || (tagToDelete.articleIds?.length ?? 0) > 0) && (

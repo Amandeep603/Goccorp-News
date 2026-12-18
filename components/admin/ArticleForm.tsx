@@ -276,9 +276,29 @@ export default function ArticleForm({
 
   // Tags State
   const [tagInput, setTagInput] = useState("");
+  const [tagDropdownOpen, setTagDropdownOpen] = useState(false);
+  const tagComboboxRef = useRef<HTMLDivElement>(null);
   const [tags, setTags] = useState<string[]>(
     initialData?.tags?.map((t) => t.name) || []
   );
+
+  useEffect(() => {
+    if (!tagDropdownOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (tagComboboxRef.current && !tagComboboxRef.current.contains(e.target as Node)) {
+        setTagDropdownOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setTagDropdownOpen(false);
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [tagDropdownOpen]);
 
   // Live refresh of Categories, Companies, Authors, and Tags
   const refreshOptions = async () => {
@@ -660,15 +680,26 @@ export default function ArticleForm({
     }
   };
 
-  // Tag Management
+  // Tag Management (strip accidental duplicate leading # while keeping DB selection exact)
+  const formatTagLabel = (raw: string) => `#${raw.replace(/^#+/, "").trim()}`;
+  const addTagValue = (rawVal: string) => {
+    const cleaned = rawVal.trim().replace(/^,+|,+$/g, "");
+    if (!cleaned) return;
+    const normalized = cleaned.replace(/^#+/, "").trim();
+    if (!normalized) return;
+    const alreadyExists = tags.some(
+      (t) => t.replace(/^#+/, "").trim().toLowerCase() === normalized.toLowerCase()
+    );
+    if (!alreadyExists) {
+      setTags([...tags, normalized]);
+    }
+    setTagInput("");
+  };
+
   const handleAddTag = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter" || e.key === ",") {
       e.preventDefault();
-      const trimmed = tagInput.trim().replace(/^,|,$/g, "");
-      if (trimmed && !tags.includes(trimmed)) {
-        setTags([...tags, trimmed]);
-        setTagInput("");
-      }
+      addTagValue(tagInput);
     }
   };
 
@@ -867,7 +898,7 @@ export default function ArticleForm({
           void handleSubmit("published");
         }
       }}
-      className="space-y-5 font-sans pb-16"
+      className="space-y-4 font-sans pb-8"
     >
       {/* Top Action Strip: Status, Sync State & Preview */}
       <div className="bg-white px-4 py-2.5 rounded-xl border border-gray-200 shadow-2xs flex flex-wrap items-center justify-between gap-3">
@@ -996,12 +1027,12 @@ export default function ArticleForm({
         </div>
       )}
 
-      {/* Main Grid: Left 8 cols (Writing), Right 4 cols (Publishing & Details) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* LEFT COLUMN */}
-        <div className="lg:col-span-8 space-y-5">
+      {/* Main Grid: ~70% Writing Column + Fixed-Proportion Settings Column */}
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_316px] xl:grid-cols-[minmax(0,1fr)_344px] gap-5 items-start">
+        {/* LEFT WRITING COLUMN (~70%) */}
+        <div className="min-w-0 space-y-4">
           {/* Article Title + URL Preview & Short Summary */}
-          <div className="bg-white p-5 sm:p-6 rounded-xl border border-gray-200 shadow-2xs space-y-5">
+          <div className="bg-white p-4 sm:p-5 rounded-xl border border-gray-200 shadow-2xs space-y-4">
             <div>
               <div className="flex items-center justify-between gap-2 mb-1.5">
                 <label htmlFor="title" className="block text-xs font-semibold text-gray-700">
@@ -1074,12 +1105,12 @@ export default function ArticleForm({
               </div>
               <textarea
                 id="summary"
-                rows={3}
+                rows={2}
                 required
                 value={summary}
                 onChange={(e) => setSummary(e.target.value)}
                 placeholder="Brief summary shown on cards and previews..."
-                className="w-full px-3.5 py-2.5 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-navy/30 focus:border-navy outline-none text-gray-800 transition-all"
+                className="w-full px-3.5 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-navy/30 focus:border-navy outline-none text-gray-800 transition-all"
               />
               {validationErrors.summary && (
                 <p className="mt-1 text-xs text-red-600">{validationErrors.summary[0]}</p>
@@ -1088,7 +1119,7 @@ export default function ArticleForm({
           </div>
 
           {/* Primary Focus: Article Content Editor */}
-          <div className="bg-white p-5 sm:p-6 rounded-xl border border-gray-200 shadow-2xs space-y-2.5">
+          <div className="bg-white p-4 sm:p-5 rounded-xl border border-gray-200 shadow-2xs space-y-2">
             <label className="block text-xs font-semibold text-gray-700">
               Article Content <span className="text-red-500">*</span>
             </label>
@@ -1229,12 +1260,12 @@ export default function ArticleForm({
           </details>
         </div>
 
-        {/* RIGHT COLUMN */}
-        <div className="lg:col-span-4 space-y-5">
+        {/* RIGHT SETTINGS COLUMN */}
+        <div className="min-w-0 space-y-4">
           {/* Publishing Card */}
-          <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-2xs space-y-4">
-            <div className="flex items-center justify-between pb-2.5 border-b border-gray-100">
-              <h3 className="font-playfair font-bold text-base text-navy">
+          <div className="bg-white p-4 sm:p-5 rounded-xl border border-gray-200 shadow-2xs space-y-3.5">
+            <div className="flex items-center justify-between pb-2 border-b border-gray-100">
+              <h3 className="text-sm font-bold text-navy">
                 Publishing
               </h3>
               {wasExistingPublished && publishedIst.display !== "—" && (
@@ -1538,8 +1569,8 @@ export default function ArticleForm({
           </div>
 
           {/* Featured Image Card */}
-          <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-2xs space-y-3">
-            <h3 className="font-playfair font-bold text-base text-navy pb-2 border-b border-gray-100">
+          <div className="bg-white p-4 sm:p-5 rounded-xl border border-gray-200 shadow-2xs space-y-3">
+            <h3 className="text-sm font-bold text-navy pb-2 border-b border-gray-100">
               Featured Image
             </h3>
 
@@ -1628,10 +1659,10 @@ export default function ArticleForm({
             </div>
           </div>
 
-          {/* Article Details Card (formerly Categorization) */}
-          <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-2xs space-y-4">
+          {/* Article Details Card */}
+          <div className="bg-white p-4 sm:p-5 rounded-xl border border-gray-200 shadow-2xs space-y-3.5">
             <div className="flex items-center justify-between pb-2 border-b border-gray-100">
-              <h3 className="font-playfair font-bold text-base text-navy">
+              <h3 className="text-sm font-bold text-navy">
                 Article Details
               </h3>
               <button
@@ -1770,63 +1801,26 @@ export default function ArticleForm({
               </select>
             </div>
 
-            {/* Tags (Optional) */}
-            <div className="pt-2 border-t border-gray-100 space-y-2">
+            {/* Compact Searchable Tag Selector */}
+            <div ref={tagComboboxRef} className="pt-2 border-t border-gray-100 space-y-2 relative">
               <label htmlFor="tag-input" className="block text-xs font-semibold text-gray-700">
                 Tags (Optional)
               </label>
-
-              {availableTags.length > 0 && (
-                <div className="flex flex-wrap gap-1 max-h-20 overflow-y-auto p-1.5 bg-gray-50 rounded-lg border border-gray-200">
-                  {availableTags.map((at) => {
-                    const isSelected = tags.includes(at.name);
-                    return (
-                      <button
-                        key={at.id}
-                        type="button"
-                        onClick={() => {
-                          if (isSelected) {
-                            handleRemoveTag(at.name);
-                          } else {
-                            setTags([...tags, at.name]);
-                          }
-                        }}
-                        className={`text-2xs px-2 py-0.5 rounded-full border transition-all cursor-pointer ${
-                          isSelected
-                            ? "bg-navy text-white border-navy font-semibold"
-                            : "bg-white text-gray-600 border-gray-200 hover:border-navy hover:text-navy"
-                        }`}
-                      >
-                        #{at.name}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              <input
-                id="tag-input"
-                type="text"
-                value={tagInput}
-                onChange={(e) => setTagInput(e.target.value)}
-                onKeyDown={handleAddTag}
-                placeholder="Type a tag and press Enter..."
-                className="w-full px-3 py-1.5 text-xs border border-gray-300 rounded-lg focus:ring-2 focus:ring-navy/30 focus:border-navy outline-none text-gray-800"
-              />
 
               {tags.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
                   {tags.map((tag) => (
                     <span
                       key={tag}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-gray-100 text-gray-700 border border-gray-200"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-navy/5 text-navy border border-navy/15"
                     >
-                      <span>#{tag}</span>
+                      <span>{formatTagLabel(tag)}</span>
                       <button
                         type="button"
                         onClick={() => handleRemoveTag(tag)}
-                        className="text-gray-400 hover:text-red-500 transition-colors cursor-pointer"
-                        title={`Remove tag ${tag}`}
+                        className="text-gray-400 hover:text-red-600 transition-colors cursor-pointer"
+                        aria-label={`Remove tag ${tag.replace(/^#+/, "")}`}
+                        title={`Remove tag ${tag.replace(/^#+/, "")}`}
                       >
                         &times;
                       </button>
@@ -1834,6 +1828,83 @@ export default function ArticleForm({
                   ))}
                 </div>
               )}
+
+              <input
+                id="tag-input"
+                type="text"
+                role="combobox"
+                aria-expanded={tagDropdownOpen}
+                aria-controls="article-tag-suggestions"
+                aria-autocomplete="list"
+                value={tagInput}
+                onFocus={() => setTagDropdownOpen(true)}
+                onChange={(e) => {
+                  setTagInput(e.target.value);
+                  setTagDropdownOpen(true);
+                }}
+                onKeyDown={handleAddTag}
+                placeholder="Search existing tags or type new & press Enter..."
+                className="w-full h-9 px-3 text-xs border border-gray-300 rounded-lg focus:ring-2 focus:ring-navy/30 focus:border-navy outline-none text-gray-800 bg-white"
+              />
+
+              {tagDropdownOpen && (() => {
+                const q = tagInput.replace(/^#+/, "").trim().toLowerCase();
+                const selectedNormalized = new Set(
+                  tags.map((t) => t.replace(/^#+/, "").trim().toLowerCase())
+                );
+                const matches = availableTags
+                  .filter((at) => {
+                    const clean = at.name.replace(/^#+/, "").trim().toLowerCase();
+                    if (!clean || selectedNormalized.has(clean)) return false;
+                    return q ? clean.includes(q) : true;
+                  })
+                  .slice(0, 10);
+                const hasExactNew =
+                  q.length > 0 &&
+                  !selectedNormalized.has(q) &&
+                  !availableTags.some(
+                    (at) => at.name.replace(/^#+/, "").trim().toLowerCase() === q
+                  );
+
+                if (matches.length === 0 && !hasExactNew) {
+                  return null;
+                }
+
+                return (
+                  <div
+                    id="article-tag-suggestions"
+                    role="listbox"
+                    className="mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-44 overflow-y-auto divide-y divide-gray-100 z-20"
+                  >
+                    {matches.map((at) => (
+                      <button
+                        key={at.id}
+                        type="button"
+                        onClick={() => {
+                          addTagValue(at.name);
+                          setTagDropdownOpen(false);
+                        }}
+                        className="w-full px-3 py-2 text-left text-xs text-gray-700 hover:bg-navy/5 hover:text-navy flex items-center justify-between cursor-pointer"
+                      >
+                        <span className="font-medium">{formatTagLabel(at.name)}</span>
+                        <span className="text-[11px] text-gray-400">Add</span>
+                      </button>
+                    ))}
+                    {hasExactNew && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          addTagValue(tagInput);
+                          setTagDropdownOpen(false);
+                        }}
+                        className="w-full px-3 py-2 text-left text-xs font-semibold text-navy bg-slate-50 hover:bg-navy/10 cursor-pointer"
+                      >
+                        Create tag {formatTagLabel(tagInput)}
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           </div>
         </div>
@@ -1845,12 +1916,12 @@ export default function ArticleForm({
           role="dialog"
           aria-modal="true"
           aria-labelledby="confirm-publish-scheduled-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy/60 backdrop-blur-xs"
+          className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-navy/60 backdrop-blur-xs"
         >
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-gray-100 space-y-4">
             <h3
               id="confirm-publish-scheduled-title"
-              className="font-playfair font-bold text-xl text-navy"
+              className="font-sans font-bold text-lg text-navy"
             >
               Publish Scheduled Article Now?
             </h3>
@@ -1890,10 +1961,10 @@ export default function ArticleForm({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy/60 backdrop-blur-xs"
+          className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-navy/60 backdrop-blur-xs"
         >
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-gray-100 space-y-4">
-            <h3 className="font-playfair font-bold text-xl text-navy">
+            <h3 className="font-sans font-bold text-lg text-navy">
               Cancel Scheduled Publication?
             </h3>
             <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
@@ -1929,10 +2000,10 @@ export default function ArticleForm({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy/60 backdrop-blur-xs"
+          className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-navy/60 backdrop-blur-xs"
         >
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-gray-100 space-y-4">
-            <h3 className="font-playfair font-bold text-xl text-navy">
+            <h3 className="font-sans font-bold text-lg text-navy">
               Unpublish This Article?
             </h3>
             <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
@@ -2006,10 +2077,10 @@ export default function ArticleForm({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy/60 backdrop-blur-xs"
+          className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-navy/60 backdrop-blur-xs"
         >
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-gray-100 space-y-4">
-            <h3 className="font-playfair font-bold text-xl text-navy">
+            <h3 className="font-sans font-bold text-lg text-navy">
               Insert &ldquo;{pendingTemplate.label}&rdquo; Template?
             </h3>
             <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">

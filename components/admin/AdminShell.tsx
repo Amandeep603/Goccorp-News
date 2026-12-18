@@ -1,125 +1,166 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useSession, signOut } from "next-auth/react";
+import {
+  LayoutDashboard,
+  Newspaper,
+  FolderTree,
+  Building2,
+  Users,
+  Hash,
+  Mail,
+  ExternalLink,
+  LogOut,
+  Menu,
+  X,
+  KeyRound,
+} from "lucide-react";
 
 interface AdminShellProps {
   children: React.ReactNode;
   newEnquiryCount?: number;
 }
 
-const navItems = [
+interface NavItem {
+  name: string;
+  href: string;
+  badgeKey?: "newEnquiries";
+  icon: React.ReactNode;
+}
+
+interface NavGroup {
+  label: string;
+  items: NavItem[];
+}
+
+const NAV_GROUPS: NavGroup[] = [
   {
-    name: "Dashboard",
-    href: "/admin",
-    icon: (
-      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth="2"
-          d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"
-        />
-      </svg>
-    ),
+    label: "Workspace",
+    items: [
+      {
+        name: "Dashboard",
+        href: "/admin",
+        icon: <LayoutDashboard className="w-4 h-4 shrink-0" aria-hidden="true" />,
+      },
+    ],
   },
   {
-    name: "Articles",
-    href: "/admin/articles",
-    icon: (
-      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth="2"
-          d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z"
-        />
-      </svg>
-    ),
+    label: "Content Management",
+    items: [
+      {
+        name: "Articles",
+        href: "/admin/articles",
+        icon: <Newspaper className="w-4 h-4 shrink-0" aria-hidden="true" />,
+      },
+      {
+        name: "Categories",
+        href: "/admin/categories",
+        icon: <FolderTree className="w-4 h-4 shrink-0" aria-hidden="true" />,
+      },
+      {
+        name: "Companies",
+        href: "/admin/companies",
+        icon: <Building2 className="w-4 h-4 shrink-0" aria-hidden="true" />,
+      },
+      {
+        name: "Authors",
+        href: "/admin/authors",
+        icon: <Users className="w-4 h-4 shrink-0" aria-hidden="true" />,
+      },
+      {
+        name: "Tags",
+        href: "/admin/tags",
+        icon: <Hash className="w-4 h-4 shrink-0" aria-hidden="true" />,
+      },
+    ],
   },
   {
-    name: "Categories",
-    href: "/admin/categories",
-    icon: (
-      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth="2"
-          d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"
-        />
-      </svg>
-    ),
-  },
-  {
-    name: "Companies",
-    href: "/admin/companies",
-    icon: (
-      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth="2"
-          d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"
-        />
-      </svg>
-    ),
-  },
-  {
-    name: "Authors",
-    href: "/admin/authors",
-    icon: (
-      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth="2"
-          d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"
-        />
-      </svg>
-    ),
-  },
-  {
-    name: "Tags",
-    href: "/admin/tags",
-    icon: (
-      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth="2"
-          d="M7 20l4-16m2 16l4-16M6 9h14M4 15h14"
-        />
-      </svg>
-    ),
-  },
-  {
-    name: "Contact Enquiries",
-    href: "/admin/contact-enquiries",
-    badgeKey: "newEnquiries" as const,
-    icon: (
-      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth="2"
-          d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"
-        />
-      </svg>
-    ),
+    label: "Communication",
+    items: [
+      {
+        name: "Contact Enquiries",
+        href: "/admin/contact-enquiries",
+        badgeKey: "newEnquiries",
+        icon: <Mail className="w-4 h-4 shrink-0" aria-hidden="true" />,
+      },
+    ],
   },
 ];
+
+function getBreadcrumbParts(pathname: string): { parent?: string; current: string } {
+  if (pathname === "/admin") return { current: "Dashboard Overview" };
+  if (pathname === "/admin/articles") return { current: "Articles" };
+  if (pathname === "/admin/articles/new") return { parent: "Articles", current: "New Article" };
+  if (/^\/admin\/articles\/[^/]+\/edit/.test(pathname)) {
+    return { parent: "Articles", current: "Edit Article" };
+  }
+  if (pathname.startsWith("/admin/categories")) return { current: "Categories" };
+  if (pathname.startsWith("/admin/companies")) return { current: "Companies" };
+  if (pathname.startsWith("/admin/authors")) return { current: "Authors" };
+  if (pathname.startsWith("/admin/tags")) return { current: "Tags" };
+  if (pathname.startsWith("/admin/contact-enquiries")) return { current: "Contact Enquiries" };
+  return { current: "Admin Workspace" };
+}
+
+function formatRoleLabel(role: string): string {
+  switch (role) {
+    case "super_admin":
+      return "Super Admin";
+    case "admin":
+      return "Administrator";
+    case "editor":
+      return "Editor";
+    default:
+      return role.replace(/_/g, " ");
+  }
+}
 
 export default function AdminShell({ children, newEnquiryCount = 0 }: AdminShellProps) {
   const pathname = usePathname();
   const { data: session } = useSession();
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [pwLoading, setPwLoading] = useState(false);
+  const [pwError, setPwError] = useState<string | null>(null);
+  const [pwSuccess, setPwSuccess] = useState(false);
+
+  const mainScrollRef = useRef<HTMLDivElement>(null);
+
+  const isStandaloneAuthRoute =
+    pathname === "/admin/login" || pathname.startsWith("/admin/preview");
+
+  // Reset main scroll position cleanly when switching admin pages
+  useEffect(() => {
+    if (!isStandaloneAuthRoute) {
+      mainScrollRef.current?.scrollTo({ top: 0 });
+    }
+  }, [pathname, isStandaloneAuthRoute]);
+
+  // Escape & body scroll lock when mobile navigation drawer is open
+  useEffect(() => {
+    if (!mobileSidebarOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setMobileSidebarOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [mobileSidebarOpen]);
 
   // If on login or standalone preview page, render children without admin chrome
-  if (pathname === "/admin/login" || pathname.startsWith("/admin/preview")) {
+  if (isStandaloneAuthRoute) {
     return <>{children}</>;
   }
 
@@ -127,208 +168,348 @@ export default function AdminShell({ children, newEnquiryCount = 0 }: AdminShell
     await signOut({ callbackUrl: "/admin/login" });
   };
 
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwError(null);
+    if (newPassword.length < 8) {
+      setPwError("Password must be at least 8 characters long.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPwError("Passwords do not match.");
+      return;
+    }
+    setPwLoading(true);
+    try {
+      const res = await fetch("/api/admin/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ newPassword }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        setPwError(data.error || "Failed to update password.");
+      } else {
+        setPwSuccess(true);
+        setNewPassword("");
+        setConfirmPassword("");
+        window.setTimeout(() => {
+          setPasswordModalOpen(false);
+          setPwSuccess(false);
+        }, 1200);
+      }
+    } catch {
+      setPwError("Network error. Please try again.");
+    } finally {
+      setPwLoading(false);
+    }
+  };
+
   const adminName = session?.user?.name || "Admin";
-  const adminEmail = session?.user?.email || "admin@govcorpnews.com";
-  const adminRole = (session?.user as { role?: string })?.role || "super_admin";
+  const adminEmail = session?.user?.email || "";
+  const adminRole = (session?.user as { role?: string })?.role || "editor";
+  const breadcrumb = getBreadcrumbParts(pathname);
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col font-sans">
+    <div className="h-dvh w-full overflow-hidden bg-[#F4F6F9] flex font-sans text-gray-900">
       {/* Mobile Sidebar Backdrop */}
       {mobileSidebarOpen && (
         <div
-          className="fixed inset-0 z-40 bg-navy/60 lg:hidden transition-opacity"
+          aria-hidden="true"
+          className="fixed inset-0 z-40 bg-navy/60 backdrop-blur-[1px] lg:hidden"
           onClick={() => setMobileSidebarOpen(false)}
         />
       )}
 
-      {/* Top Bar */}
-      <header className="sticky top-0 z-30 bg-white border-b border-gray-200 h-16 flex items-center justify-between px-4 sm:px-6 lg:px-8 shadow-2xs">
-        <div className="flex items-center gap-3">
-          {/* Mobile menu trigger */}
+      {/* Fixed Viewport Sidebar (Desktop) & Slide-Over Drawer (Mobile/Tablet) */}
+      <aside
+        data-admin-sidebar="true"
+        aria-label="Admin Navigation"
+        className={`fixed inset-y-0 left-0 z-50 w-64 lg:w-60 lg:static lg:z-10 h-full shrink-0 bg-navy text-white flex flex-col border-r border-navy/20 transform transition-transform duration-200 ease-in-out lg:translate-x-0 ${
+          mobileSidebarOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full"
+        }`}
+      >
+        {/* A. Fixed Top Brand Section */}
+        <div className="h-14 shrink-0 px-4 border-b border-white/10 flex items-center justify-between gap-2">
+          <Link
+            href="/admin"
+            onClick={() => setMobileSidebarOpen(false)}
+            className="flex items-center gap-2.5 min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-saffron rounded-xs"
+          >
+            <span className="bg-white px-2 py-1 rounded-xs shrink-0 inline-flex items-center">
+              <Image
+                src="/logo.png"
+                alt="GovCorp News"
+                width={108}
+                height={36}
+                className="h-5 w-auto object-contain"
+                priority
+                unoptimized
+              />
+            </span>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-200 truncate">
+              CMS
+            </span>
+          </Link>
+
           <button
             type="button"
-            onClick={() => setMobileSidebarOpen(true)}
-            className="p-2 text-gray-500 hover:text-navy lg:hidden rounded-md"
-            aria-label="Open sidebar"
+            onClick={() => setMobileSidebarOpen(false)}
+            className="lg:hidden p-1.5 text-slate-300 hover:text-white rounded-md hover:bg-white/10 cursor-pointer"
+            aria-label="Close navigation menu"
           >
-            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h16" />
-            </svg>
+            <X className="w-5 h-5" />
           </button>
-
-          <Link href="/admin" className="flex items-center gap-2.5">
-            <Image
-              src="/logo.png"
-              alt="GovCorp News"
-              width={140}
-              height={45}
-              className="h-8 w-auto object-contain"
-              priority
-              unoptimized
-            />
-            <span className="text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-sm bg-navy/10 text-navy border border-navy/20">
-              Admin
-            </span>
-          </Link>
         </div>
 
-        {/* Right Controls: User info & actions */}
-        <div className="flex items-center gap-3 sm:gap-5">
-          {/* Public site link */}
-          <Link
-            href="/"
-            target="_blank"
-            className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold text-gray-600 hover:text-saffron transition-colors"
-          >
-            <span>View Public Site</span>
-            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"
-              />
-            </svg>
-          </Link>
+        {/* B. Independently Scrollable Middle Navigation */}
+        <nav className="flex-1 min-h-0 overflow-y-auto px-3 py-3.5 space-y-5">
+          {NAV_GROUPS.map((group) => (
+            <div key={group.label}>
+              <p className="px-3 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                {group.label}
+              </p>
+              <ul className="space-y-0.5">
+                {group.items.map((item) => {
+                  const isActive =
+                    item.href === "/admin"
+                      ? pathname === "/admin"
+                      : pathname.startsWith(item.href);
 
-          <div className="h-4 w-px bg-gray-200 hidden sm:block" />
+                  return (
+                    <li key={item.name}>
+                      <Link
+                        href={item.href}
+                        onClick={() => setMobileSidebarOpen(false)}
+                        className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-saffron ${
+                          isActive
+                            ? "bg-white/15 text-white font-semibold border-l-3 border-saffron pl-2.5"
+                            : "text-slate-200/90 hover:text-white hover:bg-white/10"
+                        }`}
+                      >
+                        <span className={isActive ? "text-saffron" : "text-slate-300"}>
+                          {item.icon}
+                        </span>
+                        <span className="flex-1 truncate">{item.name}</span>
+                        {item.badgeKey === "newEnquiries" && newEnquiryCount > 0 && (
+                          <span
+                            className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold bg-saffron text-white shrink-0"
+                            aria-label={`${newEnquiryCount} new enquiries`}
+                          >
+                            {newEnquiryCount > 99 ? "99+" : newEnquiryCount}
+                          </span>
+                        )}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </nav>
 
-          {/* User profile capsule */}
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-full bg-navy text-white text-xs font-bold flex items-center justify-center shadow-xs">
-              {adminName[0]?.toUpperCase() || "A"}
-            </div>
-            <div className="hidden md:block text-left">
-              <div className="text-xs font-semibold text-gray-900 leading-tight">
-                {adminName}
+        {/* C. Fixed Bottom Account & Sign Out Section */}
+        <div
+          data-admin-sidebar-footer="true"
+          className="shrink-0 border-t border-white/10 bg-[#071B4B] p-3 space-y-2.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                aria-hidden="true"
+                className="w-8 h-8 rounded-full bg-white/15 border border-white/20 text-white text-xs font-bold flex items-center justify-center shrink-0"
+              >
+                {adminName[0]?.toUpperCase() || "A"}
               </div>
-              <div className="text-[11px] text-gray-500 leading-tight truncate max-w-[160px]">
-                {adminEmail}
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-white truncate">
+                  {adminName}
+                </div>
+                <div className="text-[11px] text-slate-300 truncate">
+                  {formatRoleLabel(adminRole)}
+                </div>
               </div>
             </div>
-            <span className="hidden lg:inline-block text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-green/10 text-green border border-green/20">
-              {adminRole}
-            </span>
+
+            <button
+              type="button"
+              onClick={() => {
+                setPwError(null);
+                setPwSuccess(false);
+                setPasswordModalOpen(true);
+              }}
+              title="Change password"
+              aria-label="Account password settings"
+              className="p-1.5 rounded-md text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+            </button>
           </div>
 
-          {/* Logout Button */}
           <button
             type="button"
             onClick={handleLogout}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 rounded-md border border-red-200 transition-colors cursor-pointer"
-            title="Sign out of Admin Portal"
+            className="w-full flex items-center justify-center gap-2 h-8 px-3 rounded-lg bg-white/10 hover:bg-red-600/90 text-slate-100 hover:text-white transition-colors text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-saffron"
           >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"
-              />
-            </svg>
-            <span className="hidden sm:inline">Logout</span>
+            <LogOut className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>Sign Out</span>
           </button>
         </div>
-      </header>
+      </aside>
 
-      {/* Main Container with Sidebar + Content */}
-      <div className="flex-1 flex overflow-hidden">
-        {/* Left Sidebar (Desktop & Drawer on Mobile) */}
-        <aside
-          className={`fixed inset-y-0 left-0 z-50 w-64 bg-navy text-white flex flex-col justify-between transform transition-transform duration-200 ease-in-out lg:static lg:translate-x-0 ${
-            mobileSidebarOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full"
-          }`}
+      {/* Right Workspace Column: Persistent Header + Independently Scrollable Content */}
+      <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+        <header
+          data-admin-header="true"
+          className="h-14 shrink-0 bg-white border-b border-gray-200 px-4 sm:px-6 flex items-center justify-between gap-3 z-20"
         >
-          <div>
-            {/* Sidebar Brand Header */}
-            <div className="p-4 border-b border-white/10 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="w-2.5 h-6 bg-saffron rounded-xs" />
-                <span className="font-playfair font-bold text-lg text-white tracking-wide">
-                  GovCorp CMS
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setMobileSidebarOpen(false)}
-                className="lg:hidden p-1 text-gray-400 hover:text-white"
-                aria-label="Close sidebar"
-              >
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
-            </div>
-
-            {/* Navigation List */}
-            <nav className="p-3 space-y-1">
-              {navItems.map((item) => {
-                const isActive =
-                  item.href === "/admin"
-                    ? pathname === "/admin"
-                    : pathname.startsWith(item.href);
-
-                return (
-                  <Link
-                    key={item.name}
-                    href={item.href}
-                    onClick={() => setMobileSidebarOpen(false)}
-                    className={`flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-all ${
-                      isActive
-                        ? "bg-white/15 text-white font-semibold shadow-xs border-l-4 border-saffron pl-2.5"
-                        : "text-gray-300 hover:text-white hover:bg-white/10"
-                    }`}
-                  >
-                    <span className={isActive ? "text-saffron" : "text-gray-400"}>
-                      {item.icon}
-                    </span>
-                    <span className="flex-1">{item.name}</span>
-                    {"badgeKey" in item && item.badgeKey === "newEnquiries" && newEnquiryCount > 0 && (
-                      <span
-                        className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold bg-saffron text-white"
-                        aria-label={`${newEnquiryCount} new enquiries`}
-                      >
-                        {newEnquiryCount > 99 ? "99+" : newEnquiryCount}
-                      </span>
-                    )}
-                  </Link>
-                );
-              })}
-            </nav>
-          </div>
-
-          {/* Sidebar Footer */}
-          <div className="p-4 border-t border-white/10 text-xs text-gray-400">
-            <div className="flex items-center justify-between mb-2">
-              <span className="font-medium text-gray-300">Status</span>
-              <span className="inline-flex items-center gap-1 text-green text-[11px] font-semibold">
-                <span className="w-2 h-2 rounded-full bg-green animate-pulse" />
-                MongoDB Atlas
-              </span>
-            </div>
+          <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
-              onClick={handleLogout}
-              className="w-full mt-2 flex items-center justify-center gap-2 py-2 px-3 rounded-md bg-white/10 hover:bg-red-600/80 text-gray-200 hover:text-white transition-colors text-xs font-semibold cursor-pointer"
+              onClick={() => setMobileSidebarOpen(true)}
+              className="p-1.5 -ml-1.5 text-gray-600 hover:text-navy hover:bg-gray-100 lg:hidden rounded-md cursor-pointer"
+              aria-label="Open navigation menu"
             >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="2"
-                  d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"
-                />
-              </svg>
-              <span>Sign Out</span>
+              <Menu className="w-5 h-5" />
             </button>
-          </div>
-        </aside>
 
-        {/* Content Area */}
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+            <div className="flex items-center gap-2 text-sm min-w-0">
+              {breadcrumb.parent && (
+                <>
+                  <Link
+                    href="/admin/articles"
+                    className="text-gray-500 hover:text-navy font-medium truncate hidden sm:inline"
+                  >
+                    {breadcrumb.parent}
+                  </Link>
+                  <span className="text-gray-300 hidden sm:inline">/</span>
+                </>
+              )}
+              <span className="font-semibold text-navy truncate">
+                {breadcrumb.current}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              href="/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 hover:border-gray-300 text-xs font-semibold text-gray-700 hover:text-navy transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy"
+            >
+              <span>View Website</span>
+              <ExternalLink className="w-3.5 h-3.5 text-gray-400 shrink-0" aria-hidden="true" />
+            </Link>
+          </div>
+        </header>
+
+        <main
+          id="admin-main-scroll"
+          ref={mainScrollRef}
+          className="flex-1 min-w-0 min-h-0 overflow-y-auto p-4 sm:p-6"
+        >
           {children}
         </main>
       </div>
+
+      {/* Voluntary Password Update Modal */}
+      {passwordModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="shell-password-modal-title"
+          className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-navy/60 backdrop-blur-xs"
+        >
+          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-2xl border border-gray-200 space-y-4">
+            <div className="flex items-start justify-between gap-2 pb-3 border-b border-gray-100">
+              <div>
+                <h2
+                  id="shell-password-modal-title"
+                  className="text-base font-bold text-navy"
+                >
+                  Update Password
+                </h2>
+                {adminEmail && (
+                  <p className="text-xs text-gray-500 mt-0.5">{adminEmail}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setPasswordModalOpen(false)}
+                aria-label="Close password modal"
+                className="p-1 text-gray-400 hover:text-gray-700 rounded cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {pwError && (
+              <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                {pwError}
+              </div>
+            )}
+            {pwSuccess && (
+              <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-700 font-semibold">
+                Password updated successfully.
+              </div>
+            )}
+
+            <form onSubmit={handleChangePassword} className="space-y-3">
+              <div>
+                <label
+                  htmlFor="shell-new-password"
+                  className="block text-xs font-semibold text-gray-700 mb-1"
+                >
+                  New Password (min 8 characters)
+                </label>
+                <input
+                  id="shell-new-password"
+                  type="password"
+                  required
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  className="w-full h-9 px-3 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-navy/30 focus:border-navy outline-none"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="shell-confirm-password"
+                  className="block text-xs font-semibold text-gray-700 mb-1"
+                >
+                  Confirm New Password
+                </label>
+                <input
+                  id="shell-confirm-password"
+                  type="password"
+                  required
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  className="w-full h-9 px-3 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-navy/30 focus:border-navy outline-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPasswordModalOpen(false)}
+                  className="h-9 px-4 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-xs font-semibold text-gray-700 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={pwLoading || pwSuccess}
+                  className="h-9 px-4 rounded-lg bg-navy hover:bg-navy/90 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                >
+                  {pwLoading ? "Updating..." : "Save Password"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

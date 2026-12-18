@@ -9,6 +9,7 @@ import { TableRow } from "@tiptap/extension-table-row";
 import { TableHeader } from "@tiptap/extension-table-header";
 import { TableCell } from "@tiptap/extension-table-cell";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import SocialEmbedExtension from "./SocialEmbedExtension";
 import EditorialImageExtension, {
   type EditorialImageAttributes,
@@ -19,6 +20,7 @@ import type { AlsoReadEditEventDetail } from "./AlsoReadNodeView";
 import AlsoReadModal from "./AlsoReadModal";
 import LinkDialogModal from "./LinkDialogModal";
 import ImageInsertModal from "./ImageInsertModal";
+import EditorPopover from "./EditorPopover";
 import {
   EDITORIAL_HIGHLIGHT_COLORS,
   EDITORIAL_TEXT_COLORS,
@@ -91,6 +93,7 @@ export default function TipTapEditor({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [activeToolbarMenu, setActiveToolbarMenu] = useState<ToolbarMenu>(null);
+  const [activeMenuAnchor, setActiveMenuAnchor] = useState<HTMLElement | null>(null);
   const [showMoreTemplates, setShowMoreTemplates] = useState(false);
   const [inlineUploadStatus, setInlineUploadStatus] = useState<{
     state: "idle" | "uploading" | "error";
@@ -98,8 +101,23 @@ export default function TipTapEditor({
   }>({ state: "idle" });
 
   const editorRef = useRef<ReturnType<typeof useEditor>>(null);
-  const toolbarRef = useRef<HTMLDivElement>(null);
   const openLinkDialogRef = useRef<(() => void) | null>(null);
+
+  const closeToolbarMenus = useCallback(() => {
+    setActiveToolbarMenu(null);
+    setActiveMenuAnchor(null);
+    setShowMoreTemplates(false);
+  }, []);
+
+  const toggleToolbarMenu = (menu: Exclude<ToolbarMenu, null>, el: HTMLElement) => {
+    setShowMoreTemplates(false);
+    if (activeToolbarMenu === menu) {
+      closeToolbarMenus();
+      return;
+    }
+    setActiveMenuAnchor(el);
+    setActiveToolbarMenu(menu);
+  };
 
   // Upload pasted or dropped image files to durable storage (never embed base64)
   const uploadAndInsertInlineFile = useCallback(
@@ -192,7 +210,7 @@ export default function TipTapEditor({
     editorProps: {
       attributes: {
         class:
-          "prose max-w-none min-h-[340px] p-4 sm:p-5 focus:outline-none text-gray-800 text-sm sm:text-base leading-relaxed font-sans",
+          "prose max-w-none min-h-[380px] p-4 sm:p-5 focus:outline-none text-gray-800 text-sm sm:text-base leading-relaxed font-sans",
       },
       transformPastedHTML(html) {
         return cleanPastedEditorialHtml(html);
@@ -247,7 +265,7 @@ export default function TipTapEditor({
   // Hyperlink Dialog trigger preserving exact selection
   const handleOpenLinkDialog = useCallback(() => {
     if (!editor) return;
-    setActiveToolbarMenu(null);
+    closeToolbarMenus();
 
     const isLinkActive = editor.isActive("link");
     if (isLinkActive && editor.state.selection.from === editor.state.selection.to) {
@@ -265,9 +283,8 @@ export default function TipTapEditor({
     setLinkInitialUrl(typeof linkAttrs.href === "string" ? linkAttrs.href : "");
     setLinkInitialNewTab(linkAttrs.target === "_blank");
     setShowLinkModal(true);
-  }, [editor]);
+  }, [editor, closeToolbarMenus]);
 
-  // Keep refs updated cleanly outside render
   useEffect(() => {
     editorRef.current = editor;
   }, [editor]);
@@ -305,29 +322,6 @@ export default function TipTapEditor({
       window.removeEventListener("govcorp-edit-also-read", onEditAlsoRead);
     };
   }, []);
-
-  // Close open toolbar dropdowns on outside click or Escape
-  useEffect(() => {
-    if (!activeToolbarMenu) return;
-    const onMouseDown = (e: MouseEvent) => {
-      if (toolbarRef.current && !toolbarRef.current.contains(e.target as Node)) {
-        setActiveToolbarMenu(null);
-        setShowMoreTemplates(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setActiveToolbarMenu(null);
-        setShowMoreTemplates(false);
-      }
-    };
-    document.addEventListener("mousedown", onMouseDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onMouseDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [activeToolbarMenu]);
 
   // Escape exits fullscreen when dialogs/menus are closed
   useEffect(() => {
@@ -444,7 +438,6 @@ export default function TipTapEditor({
           })
           .run();
       } else {
-        // Preserve existing nested formatting (bold/italic) while attaching link mark
         editor
           .chain()
           .focus()
@@ -476,7 +469,7 @@ export default function TipTapEditor({
   };
 
   const handleOpenAlsoReadModal = () => {
-    setActiveToolbarMenu(null);
+    closeToolbarMenus();
     setEditingAlsoRead(null);
     setShowAlsoReadModal(true);
   };
@@ -504,7 +497,7 @@ export default function TipTapEditor({
 
   const handleOpenImageModal = () => {
     if (!editor) return;
-    setActiveToolbarMenu(null);
+    closeToolbarMenus();
     if (editor.isActive("image")) {
       const attrs = editor.getAttributes("image") as EditorialImageAttributes;
       setEditingImageAttrs(attrs);
@@ -595,7 +588,7 @@ export default function TipTapEditor({
     if (from !== to) {
       editor.commands.setTextSelection({ from, to });
     }
-    setActiveToolbarMenu(null);
+    closeToolbarMenus();
   };
 
   const fallbackMetrics =
@@ -607,8 +600,8 @@ export default function TipTapEditor({
     readingTimeMinutes ?? fallbackMetrics?.readingTimeMinutes ?? 0;
 
   const tbBtn = (active: boolean) =>
-    `p-1.5 rounded text-xs transition-colors cursor-pointer ${
-      active ? "bg-navy text-white" : "text-gray-700 hover:bg-gray-200"
+    `h-7 min-w-7 px-1.5 rounded text-xs inline-flex items-center justify-center transition-colors cursor-pointer ${
+      active ? "bg-navy text-white" : "text-gray-700 hover:bg-gray-200/80"
     }`;
 
   const alignIcons: Record<string, string> = {
@@ -622,21 +615,18 @@ export default function TipTapEditor({
     <div
       className={
         isFullscreen
-          ? "fixed inset-0 z-40 bg-white flex flex-col font-sans"
-          : "relative border border-gray-300 rounded-lg bg-white shadow-2xs focus-within:ring-2 focus-within:ring-navy/30 focus-within:border-navy transition-all font-sans"
+          ? "fixed inset-0 z-[60] bg-white flex flex-col font-sans"
+          : "relative border border-gray-300 rounded-lg bg-white focus-within:ring-2 focus-within:ring-navy/25 focus-within:border-navy transition-all font-sans"
       }
     >
-      {/* Compact Sticky Word-like Editorial Toolbar */}
-      <div
-        ref={toolbarRef}
-        className="sticky top-0 z-20 bg-gray-50 border-b border-gray-200 px-2.5 py-2 flex flex-wrap items-center gap-1 text-xs rounded-t-lg"
-      >
+      {/* Compact Wrapping Sticky Toolbar (Popovers Rendered via Portal to Prevent Clipping) */}
+      <div className="sticky top-0 z-10 bg-gray-50 border-b border-gray-200 px-2.5 py-1.5 flex flex-wrap items-center gap-1 text-xs rounded-t-lg">
         {/* Text Style Dropdown */}
         <select
           aria-label="Paragraph or Heading style"
           value={activeBlockValue}
           onChange={(e) => handleHeadingSelect(e.target.value)}
-          className="px-2 py-1.5 rounded border border-gray-300 bg-white text-xs font-semibold text-gray-800 focus:outline-none focus:ring-1 focus:ring-navy cursor-pointer"
+          className="h-7 px-2 rounded border border-gray-300 bg-white text-xs font-semibold text-gray-800 focus:outline-none focus:ring-1 focus:ring-navy cursor-pointer"
           title="Text style (Paragraph, H2, H3, H4)"
         >
           <option value="p">Paragraph</option>
@@ -651,7 +641,7 @@ export default function TipTapEditor({
         <button
           type="button"
           onClick={() => editor.chain().focus().toggleBold().run()}
-          className={`${tbBtn(editor.isActive("bold"))} w-7 font-bold`}
+          className={`${tbBtn(editor.isActive("bold"))} font-bold`}
           title="Bold (Ctrl+B)"
           aria-label="Bold"
           aria-pressed={editor.isActive("bold")}
@@ -661,7 +651,7 @@ export default function TipTapEditor({
         <button
           type="button"
           onClick={() => editor.chain().focus().toggleItalic().run()}
-          className={`${tbBtn(editor.isActive("italic"))} w-7 italic font-serif`}
+          className={`${tbBtn(editor.isActive("italic"))} italic font-serif`}
           title="Italic (Ctrl+I)"
           aria-label="Italic"
           aria-pressed={editor.isActive("italic")}
@@ -671,7 +661,7 @@ export default function TipTapEditor({
         <button
           type="button"
           onClick={() => editor.chain().focus().toggleUnderline().run()}
-          className={`${tbBtn(editor.isActive("underline"))} w-7 underline font-semibold`}
+          className={`${tbBtn(editor.isActive("underline"))} underline font-semibold`}
           title="Underline (Ctrl+U)"
           aria-label="Underline"
           aria-pressed={editor.isActive("underline")}
@@ -681,7 +671,7 @@ export default function TipTapEditor({
         <button
           type="button"
           onClick={() => editor.chain().focus().toggleStrike().run()}
-          className={`${tbBtn(editor.isActive("strike"))} w-7 line-through font-medium`}
+          className={`${tbBtn(editor.isActive("strike"))} line-through font-medium`}
           title="Strikethrough"
           aria-label="Strikethrough"
           aria-pressed={editor.isActive("strike")}
@@ -689,186 +679,68 @@ export default function TipTapEditor({
           S
         </button>
 
-        {/* Text Color Dropdown */}
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() =>
-              setActiveToolbarMenu((m) => (m === "color" ? null : "color"))
-            }
-            className={`${tbBtn(Boolean(activeColor) || activeToolbarMenu === "color")} px-1.5 inline-flex flex-col items-center justify-center`}
-            title="Text color"
-            aria-label="Text color"
-            aria-expanded={activeToolbarMenu === "color"}
-          >
-            <span className="font-bold leading-none text-[12px]">A</span>
-            <span
-              className="w-3.5 h-1 rounded-xs mt-0.5 border border-black/15"
-              style={{ backgroundColor: activeColor || "#1F2937" }}
-            />
-          </button>
-          {activeToolbarMenu === "color" && (
-            <div className="absolute left-0 mt-1.5 w-44 bg-white border border-gray-200 rounded-xl shadow-xl p-2 z-30">
-              <div className="text-[11px] font-semibold text-gray-500 px-1 pb-1.5">
-                Text Color
-              </div>
-              <div className="space-y-0.5">
-                {EDITORIAL_TEXT_COLORS.map((swatch) => {
-                  const isSelected = activeColor.toLowerCase() === swatch.value.toLowerCase();
-                  return (
-                    <button
-                      key={swatch.label}
-                      type="button"
-                      onClick={() => {
-                        if (!swatch.value) {
-                          editor.chain().focus().unsetColor().run();
-                        } else {
-                          editor.chain().focus().setColor(swatch.value).run();
-                        }
-                        setActiveToolbarMenu(null);
-                      }}
-                      className={`w-full px-2 py-1.5 rounded flex items-center gap-2 text-left text-xs hover:bg-gray-100 cursor-pointer ${
-                        isSelected ? "bg-navy/10 font-semibold text-navy" : "text-gray-700"
-                      }`}
-                    >
-                      <span
-                        className="w-3.5 h-3.5 rounded-full border border-gray-300 shrink-0"
-                        style={{ backgroundColor: swatch.value || "#111827" }}
-                      />
-                      <span>{swatch.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
+        {/* Text Color Trigger */}
+        <button
+          type="button"
+          onClick={(e) => toggleToolbarMenu("color", e.currentTarget)}
+          className={`${tbBtn(Boolean(activeColor) || activeToolbarMenu === "color")} flex-col`}
+          title="Text color"
+          aria-label="Text color"
+          aria-expanded={activeToolbarMenu === "color"}
+        >
+          <span className="font-bold leading-none text-[11px]">A</span>
+          <span
+            className="w-3.5 h-1 rounded-xs mt-0.5 border border-black/15"
+            style={{ backgroundColor: activeColor || "#1F2937" }}
+          />
+        </button>
 
-        {/* Highlight Dropdown */}
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() =>
-              setActiveToolbarMenu((m) => (m === "highlight" ? null : "highlight"))
-            }
-            className={`${tbBtn(Boolean(activeHighlight) || activeToolbarMenu === "highlight")} px-1.5 inline-flex flex-col items-center justify-center`}
-            title="Text highlight"
-            aria-label="Text highlight"
-            aria-expanded={activeToolbarMenu === "highlight"}
-          >
-            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"
-              />
-            </svg>
-            <span
-              className="w-3.5 h-1 rounded-xs mt-0.5 border border-black/15"
-              style={{ backgroundColor: activeHighlight || "#FEF08A" }}
+        {/* Highlight Trigger */}
+        <button
+          type="button"
+          onClick={(e) => toggleToolbarMenu("highlight", e.currentTarget)}
+          className={`${tbBtn(Boolean(activeHighlight) || activeToolbarMenu === "highlight")} flex-col`}
+          title="Text highlight"
+          aria-label="Text highlight"
+          aria-expanded={activeToolbarMenu === "highlight"}
+        >
+          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth="2"
+              d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"
             />
-          </button>
-          {activeToolbarMenu === "highlight" && (
-            <div className="absolute left-0 mt-1.5 w-44 bg-white border border-gray-200 rounded-xl shadow-xl p-2 z-30">
-              <div className="text-[11px] font-semibold text-gray-500 px-1 pb-1.5">
-                Highlight
-              </div>
-              <div className="space-y-0.5">
-                {EDITORIAL_HIGHLIGHT_COLORS.map((swatch) => {
-                  const isSelected = activeHighlight.toLowerCase() === swatch.value.toLowerCase();
-                  return (
-                    <button
-                      key={swatch.label}
-                      type="button"
-                      onClick={() => {
-                        if (!swatch.value) {
-                          editor.chain().focus().unsetHighlight().run();
-                        } else {
-                          editor.chain().focus().setHighlight({ color: swatch.value }).run();
-                        }
-                        setActiveToolbarMenu(null);
-                      }}
-                      className={`w-full px-2 py-1.5 rounded flex items-center gap-2 text-left text-xs hover:bg-gray-100 cursor-pointer ${
-                        isSelected ? "bg-navy/10 font-semibold text-navy" : "text-gray-700"
-                      }`}
-                    >
-                      <span
-                        className="w-3.5 h-3.5 rounded border border-gray-300 shrink-0"
-                        style={{ backgroundColor: swatch.value || "#FFFFFF" }}
-                      />
-                      <span>{swatch.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
+          </svg>
+          <span
+            className="w-3.5 h-1 rounded-xs border border-black/15"
+            style={{ backgroundColor: activeHighlight || "#FEF08A" }}
+          />
+        </button>
 
         <div className="h-4 w-px bg-gray-300 mx-0.5" />
 
-        {/* Alignment Dropdown */}
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() =>
-              setActiveToolbarMenu((m) => (m === "align" ? null : "align"))
-            }
-            className={`${tbBtn(activeAlign !== "left" || activeToolbarMenu === "align")} inline-flex items-center gap-0.5`}
-            title={`Text alignment (${activeAlign})`}
-            aria-label="Text alignment"
-            aria-expanded={activeToolbarMenu === "align"}
-          >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d={alignIcons[activeAlign]}
-              />
-            </svg>
-            <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-            </svg>
-          </button>
-          {activeToolbarMenu === "align" && (
-            <div className="absolute left-0 mt-1.5 w-36 bg-white border border-gray-200 rounded-xl shadow-xl p-1.5 z-30 space-y-0.5">
-              {(
-                [
-                  { align: "left", label: "Align Left" },
-                  { align: "center", label: "Align Center" },
-                  { align: "right", label: "Align Right" },
-                  { align: "justify", label: "Justify" },
-                ] as const
-              ).map((item) => (
-                <button
-                  key={item.align}
-                  type="button"
-                  onClick={() => {
-                    editor.chain().focus().setTextAlign(item.align).run();
-                    setActiveToolbarMenu(null);
-                  }}
-                  className={`w-full px-2.5 py-1.5 rounded flex items-center gap-2 text-xs cursor-pointer ${
-                    activeAlign === item.align
-                      ? "bg-navy text-white font-semibold"
-                      : "text-gray-700 hover:bg-gray-100"
-                  }`}
-                >
-                  <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth="2"
-                      d={alignIcons[item.align]}
-                    />
-                  </svg>
-                  <span>{item.label}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+        {/* Alignment Trigger */}
+        <button
+          type="button"
+          onClick={(e) => toggleToolbarMenu("align", e.currentTarget)}
+          className={`${tbBtn(activeAlign !== "left" || activeToolbarMenu === "align")} gap-0.5`}
+          title={`Text alignment (${activeAlign})`}
+          aria-label="Text alignment"
+          aria-expanded={activeToolbarMenu === "align"}
+        >
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth="2"
+              d={alignIcons[activeAlign]}
+            />
+          </svg>
+          <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
+          </svg>
+        </button>
 
         {/* Lists & Indentation */}
         <button
@@ -975,7 +847,7 @@ export default function TipTapEditor({
         <button
           type="button"
           onClick={handleOpenAlsoReadModal}
-          className={`px-2 py-1 rounded text-[11px] font-semibold border transition-colors cursor-pointer ${
+          className={`h-7 px-2 rounded text-[11px] font-semibold border transition-colors cursor-pointer ${
             editor.isActive("alsoReadBlock")
               ? "bg-navy text-white border-navy"
               : "bg-white text-navy border-navy/25 hover:bg-navy/5"
@@ -1033,7 +905,7 @@ export default function TipTapEditor({
           type="button"
           onClick={() => editor.chain().focus().undo().run()}
           disabled={!editor.can().undo()}
-          className="p-1.5 rounded text-gray-700 hover:bg-gray-200 disabled:opacity-30 cursor-pointer"
+          className="h-7 w-7 rounded inline-flex items-center justify-center text-gray-700 hover:bg-gray-200 disabled:opacity-30 cursor-pointer"
           title="Undo (Ctrl+Z)"
           aria-label="Undo"
         >
@@ -1050,7 +922,7 @@ export default function TipTapEditor({
           type="button"
           onClick={() => editor.chain().focus().redo().run()}
           disabled={!editor.can().redo()}
-          className="p-1.5 rounded text-gray-700 hover:bg-gray-200 disabled:opacity-30 cursor-pointer"
+          className="h-7 w-7 rounded inline-flex items-center justify-center text-gray-700 hover:bg-gray-200 disabled:opacity-30 cursor-pointer"
           title="Redo (Ctrl+Y)"
           aria-label="Redo"
         >
@@ -1066,7 +938,10 @@ export default function TipTapEditor({
 
         <button
           type="button"
-          onClick={() => setIsFullscreen((f) => !f)}
+          onClick={() => {
+            closeToolbarMenus();
+            setIsFullscreen((f) => !f);
+          }}
           className={tbBtn(isFullscreen)}
           title={isFullscreen ? "Exit fullscreen (Esc)" : "Fullscreen writing mode"}
           aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
@@ -1093,209 +968,336 @@ export default function TipTapEditor({
           )}
         </button>
 
-        {/* Compact More Menu */}
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => {
-              setActiveToolbarMenu((m) => (m === "more" ? null : "more"));
-              setShowMoreTemplates(false);
-            }}
-            className={`px-2 py-1.5 rounded text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
-              activeToolbarMenu === "more"
-                ? "bg-navy text-white"
-                : "text-gray-700 hover:bg-gray-200"
-            }`}
-            title="More formatting and editorial tools"
-            aria-label="More formatting options"
-            aria-expanded={activeToolbarMenu === "more"}
-          >
-            <span>More</span>
-            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-            </svg>
-          </button>
+        <button
+          type="button"
+          onClick={(e) => toggleToolbarMenu("more", e.currentTarget)}
+          className={`h-7 px-2 rounded text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+            activeToolbarMenu === "more"
+              ? "bg-navy text-white"
+              : "text-gray-700 hover:bg-gray-200/80"
+          }`}
+          title="More formatting and editorial tools"
+          aria-label="More formatting options"
+          aria-expanded={activeToolbarMenu === "more"}
+        >
+          <span>More</span>
+          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
+          </svg>
+        </button>
+      </div>
 
-          {activeToolbarMenu === "more" && (
-            <div className="absolute right-0 mt-1.5 w-64 bg-white border border-gray-200 rounded-xl shadow-xl py-1.5 z-30 text-xs text-gray-700">
-              {/* Superscript & Subscript */}
-              <div className="grid grid-cols-2 gap-1 px-3 py-1.5 border-b border-gray-100">
+      {/* Portal Dropdowns (Collision-Aware & Never Clipped Behind Sidebar/Cards) */}
+      <EditorPopover
+        open={activeToolbarMenu === "color"}
+        anchorEl={activeMenuAnchor}
+        preferredAlign="left"
+        widthClass="w-44"
+        onClose={closeToolbarMenus}
+      >
+        <div className="p-2">
+          <div className="text-[11px] font-semibold text-gray-500 px-1 pb-1.5">
+            Text Color
+          </div>
+          <div className="space-y-0.5">
+            {EDITORIAL_TEXT_COLORS.map((swatch) => {
+              const isSelected = activeColor.toLowerCase() === swatch.value.toLowerCase();
+              return (
                 <button
+                  key={swatch.label}
                   type="button"
                   onClick={() => {
-                    editor.chain().focus().toggleSuperscript().run();
-                    setActiveToolbarMenu(null);
+                    if (!swatch.value) {
+                      editor.chain().focus().unsetColor().run();
+                    } else {
+                      editor.chain().focus().setColor(swatch.value).run();
+                    }
+                    closeToolbarMenus();
                   }}
-                  className={`px-2 py-1.5 rounded border text-center cursor-pointer ${
-                    editor.isActive("superscript")
-                      ? "bg-navy text-white border-navy font-semibold"
-                      : "border-gray-200 hover:bg-gray-50"
+                  className={`w-full px-2 py-1.5 rounded flex items-center gap-2 text-left text-xs hover:bg-gray-100 cursor-pointer ${
+                    isSelected ? "bg-navy/10 font-semibold text-navy" : "text-gray-700"
                   }`}
                 >
-                  X<sup>2</sup> Superscript
+                  <span
+                    className="w-3.5 h-3.5 rounded-full border border-gray-300 shrink-0"
+                    style={{ backgroundColor: swatch.value || "#111827" }}
+                  />
+                  <span>{swatch.label}</span>
                 </button>
+              );
+            })}
+          </div>
+        </div>
+      </EditorPopover>
+
+      <EditorPopover
+        open={activeToolbarMenu === "highlight"}
+        anchorEl={activeMenuAnchor}
+        preferredAlign="left"
+        widthClass="w-44"
+        onClose={closeToolbarMenus}
+      >
+        <div className="p-2">
+          <div className="text-[11px] font-semibold text-gray-500 px-1 pb-1.5">
+            Highlight
+          </div>
+          <div className="space-y-0.5">
+            {EDITORIAL_HIGHLIGHT_COLORS.map((swatch) => {
+              const isSelected = activeHighlight.toLowerCase() === swatch.value.toLowerCase();
+              return (
                 <button
+                  key={swatch.label}
                   type="button"
                   onClick={() => {
-                    editor.chain().focus().toggleSubscript().run();
-                    setActiveToolbarMenu(null);
+                    if (!swatch.value) {
+                      editor.chain().focus().unsetHighlight().run();
+                    } else {
+                      editor.chain().focus().setHighlight({ color: swatch.value }).run();
+                    }
+                    closeToolbarMenus();
                   }}
-                  className={`px-2 py-1.5 rounded border text-center cursor-pointer ${
-                    editor.isActive("subscript")
-                      ? "bg-navy text-white border-navy font-semibold"
-                      : "border-gray-200 hover:bg-gray-50"
+                  className={`w-full px-2 py-1.5 rounded flex items-center gap-2 text-left text-xs hover:bg-gray-100 cursor-pointer ${
+                    isSelected ? "bg-navy/10 font-semibold text-navy" : "text-gray-700"
                   }`}
                 >
-                  X<sub>2</sub> Subscript
+                  <span
+                    className="w-3.5 h-3.5 rounded border border-gray-300 shrink-0"
+                    style={{ backgroundColor: swatch.value || "#FFFFFF" }}
+                  />
+                  <span>{swatch.label}</span>
                 </button>
-              </div>
+              );
+            })}
+          </div>
+        </div>
+      </EditorPopover>
 
-              {isInList && (
-                <div className="grid grid-cols-2 gap-1 px-3 py-1 border-b border-gray-100">
-                  <button
-                    type="button"
-                    disabled={!editor.can().sinkListItem("listItem")}
-                    onClick={() => {
-                      editor.chain().focus().sinkListItem("listItem").run();
-                      setActiveToolbarMenu(null);
-                    }}
-                    className="px-2 py-1.5 rounded border border-gray-200 hover:bg-gray-50 disabled:opacity-40 text-center cursor-pointer"
-                  >
-                    Nest Item &#8677;
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!editor.can().liftListItem("listItem")}
-                    onClick={() => {
-                      editor.chain().focus().liftListItem("listItem").run();
-                      setActiveToolbarMenu(null);
-                    }}
-                    className="px-2 py-1.5 rounded border border-gray-200 hover:bg-gray-50 disabled:opacity-40 text-center cursor-pointer"
-                  >
-                    Unnest &#8676;
-                  </button>
-                </div>
-              )}
+      <EditorPopover
+        open={activeToolbarMenu === "align"}
+        anchorEl={activeMenuAnchor}
+        preferredAlign="left"
+        widthClass="w-36"
+        onClose={closeToolbarMenus}
+      >
+        <div className="p-1.5 space-y-0.5">
+          {(
+            [
+              { align: "left", label: "Align Left" },
+              { align: "center", label: "Align Center" },
+              { align: "right", label: "Align Right" },
+              { align: "justify", label: "Justify" },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.align}
+              type="button"
+              onClick={() => {
+                editor.chain().focus().setTextAlign(item.align).run();
+                closeToolbarMenus();
+              }}
+              className={`w-full px-2.5 py-1.5 rounded flex items-center gap-2 text-xs cursor-pointer ${
+                activeAlign === item.align
+                  ? "bg-navy text-white font-semibold"
+                  : "text-gray-700 hover:bg-gray-100"
+              }`}
+            >
+              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="2"
+                  d={alignIcons[item.align]}
+                />
+              </svg>
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </div>
+      </EditorPopover>
 
+      <EditorPopover
+        open={activeToolbarMenu === "more"}
+        anchorEl={activeMenuAnchor}
+        preferredAlign="right"
+        widthClass="w-64"
+        onClose={closeToolbarMenus}
+      >
+        <div className="py-1.5 text-xs text-gray-700">
+          {/* Superscript & Subscript */}
+          <div className="grid grid-cols-2 gap-1 px-3 py-1.5 border-b border-gray-100">
+            <button
+              type="button"
+              onClick={() => {
+                editor.chain().focus().toggleSuperscript().run();
+                closeToolbarMenus();
+              }}
+              className={`px-2 py-1.5 rounded border text-center cursor-pointer ${
+                editor.isActive("superscript")
+                  ? "bg-navy text-white border-navy font-semibold"
+                  : "border-gray-200 hover:bg-gray-50"
+              }`}
+            >
+              X<sup>2</sup> Superscript
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                editor.chain().focus().toggleSubscript().run();
+                closeToolbarMenus();
+              }}
+              className={`px-2 py-1.5 rounded border text-center cursor-pointer ${
+                editor.isActive("subscript")
+                  ? "bg-navy text-white border-navy font-semibold"
+                  : "border-gray-200 hover:bg-gray-50"
+              }`}
+            >
+              X<sub>2</sub> Subscript
+            </button>
+          </div>
+
+          {isInList && (
+            <div className="grid grid-cols-2 gap-1 px-3 py-1 border-b border-gray-100">
               <button
                 type="button"
+                disabled={!editor.can().sinkListItem("listItem")}
                 onClick={() => {
-                  editor.chain().focus().setHorizontalRule().run();
-                  setActiveToolbarMenu(null);
+                  editor.chain().focus().sinkListItem("listItem").run();
+                  closeToolbarMenus();
                 }}
-                className="w-full px-3 py-2 text-left hover:bg-gray-50 cursor-pointer"
+                className="px-2 py-1.5 rounded border border-gray-200 hover:bg-gray-50 disabled:opacity-40 text-center cursor-pointer"
               >
-                Horizontal divider
+                Nest Item &#8677;
               </button>
-
-              <div className="my-1 border-t border-gray-100" />
-
-              {/* Editorial Blocks & Embed */}
               <button
                 type="button"
+                disabled={!editor.can().liftListItem("listItem")}
                 onClick={() => {
-                  setActiveToolbarMenu(null);
-                  handleOpenEmbedModal();
+                  editor.chain().focus().liftListItem("listItem").run();
+                  closeToolbarMenus();
                 }}
-                className="w-full px-3 py-2 text-left hover:bg-gray-50 flex items-center justify-between cursor-pointer"
+                className="px-2 py-1.5 rounded border border-gray-200 hover:bg-gray-50 disabled:opacity-40 text-center cursor-pointer"
               >
-                <span>Embed media</span>
-                <span className="text-[10px] text-gray-400">YouTube / X</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  editor.chain().focus().insertContent(KEY_HIGHLIGHTS_SNIPPET).run();
-                  setActiveToolbarMenu(null);
-                }}
-                className="w-full px-3 py-2 text-left hover:bg-gray-50 cursor-pointer"
-              >
-                Insert Highlights block
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  editor.chain().focus().insertContent(SOURCES_BLOCK_SNIPPET).run();
-                  setActiveToolbarMenu(null);
-                }}
-                className="w-full px-3 py-2 text-left hover:bg-gray-50 cursor-pointer"
-              >
-                Insert Sources block
-              </button>
-
-              {/* Article Templates */}
-              <div className="border-t border-gray-100 mt-1 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setShowMoreTemplates((prev) => !prev)}
-                  className="w-full px-3 py-2 text-left hover:bg-gray-50 flex items-center justify-between font-medium text-navy cursor-pointer"
-                >
-                  <span>Article templates</span>
-                  <span>{showMoreTemplates ? "−" : "+"}</span>
-                </button>
-                {showMoreTemplates && (
-                  <div className="bg-slate-50 border-y border-gray-100 max-h-44 overflow-y-auto py-1">
-                    {EDITORIAL_TEMPLATES.map((tpl) => (
-                      <button
-                        key={tpl.id}
-                        type="button"
-                        onClick={() => {
-                          if (onSelectTemplate) {
-                            onSelectTemplate(tpl);
-                          } else {
-                            editor.chain().focus().setContent(tpl.html).run();
-                            onChange(tpl.html);
-                          }
-                          setShowMoreTemplates(false);
-                          setActiveToolbarMenu(null);
-                        }}
-                        className="w-full px-4 py-1.5 text-left hover:bg-navy/5 text-gray-700 cursor-pointer"
-                      >
-                        {tpl.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="my-1 border-t border-gray-100" />
-
-              <button
-                type="button"
-                onClick={handleClearFormatting}
-                className="w-full px-3 py-2 text-left hover:bg-gray-50 cursor-pointer"
-              >
-                Clear formatting
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setShowShortcuts((s) => !s);
-                  setActiveToolbarMenu(null);
-                }}
-                className="w-full px-3 py-2 text-left hover:bg-gray-50 flex items-center justify-between cursor-pointer"
-              >
-                <span>Keyboard shortcuts</span>
-                {showShortcuts && <span className="text-navy font-semibold">Shown</span>}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setIsFullscreen((f) => !f);
-                  setActiveToolbarMenu(null);
-                }}
-                className="w-full px-3 py-2 text-left hover:bg-gray-50 cursor-pointer"
-              >
-                {isFullscreen ? "Exit fullscreen" : "Fullscreen writing mode"}
+                Unnest &#8676;
               </button>
             </div>
           )}
+
+          <button
+            type="button"
+            onClick={() => {
+              editor.chain().focus().setHorizontalRule().run();
+              closeToolbarMenus();
+            }}
+            className="w-full px-3 py-2 text-left hover:bg-gray-50 cursor-pointer"
+          >
+            Horizontal divider
+          </button>
+
+          <div className="my-1 border-t border-gray-100" />
+
+          {/* Editorial Blocks & Embed */}
+          <button
+            type="button"
+            onClick={() => {
+              closeToolbarMenus();
+              handleOpenEmbedModal();
+            }}
+            className="w-full px-3 py-2 text-left hover:bg-gray-50 flex items-center justify-between cursor-pointer"
+          >
+            <span>Embed media</span>
+            <span className="text-[10px] text-gray-400">YouTube / X</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              editor.chain().focus().insertContent(KEY_HIGHLIGHTS_SNIPPET).run();
+              closeToolbarMenus();
+            }}
+            className="w-full px-3 py-2 text-left hover:bg-gray-50 cursor-pointer"
+          >
+            Insert Highlights block
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              editor.chain().focus().insertContent(SOURCES_BLOCK_SNIPPET).run();
+              closeToolbarMenus();
+            }}
+            className="w-full px-3 py-2 text-left hover:bg-gray-50 cursor-pointer"
+          >
+            Insert Sources block
+          </button>
+
+          {/* Article Templates */}
+          <div className="border-t border-gray-100 mt-1 pt-1">
+            <button
+              type="button"
+              onClick={() => setShowMoreTemplates((prev) => !prev)}
+              className="w-full px-3 py-2 text-left hover:bg-gray-50 flex items-center justify-between font-medium text-navy cursor-pointer"
+            >
+              <span>Article templates</span>
+              <span>{showMoreTemplates ? "−" : "+"}</span>
+            </button>
+            {showMoreTemplates && (
+              <div className="bg-slate-50 border-y border-gray-100 max-h-44 overflow-y-auto py-1">
+                {EDITORIAL_TEMPLATES.map((tpl) => (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => {
+                      if (onSelectTemplate) {
+                        onSelectTemplate(tpl);
+                      } else {
+                        editor.chain().focus().setContent(tpl.html).run();
+                        onChange(tpl.html);
+                      }
+                      closeToolbarMenus();
+                    }}
+                    className="w-full px-4 py-1.5 text-left hover:bg-navy/5 text-gray-700 cursor-pointer"
+                  >
+                    {tpl.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="my-1 border-t border-gray-100" />
+
+          <button
+            type="button"
+            onClick={handleClearFormatting}
+            className="w-full px-3 py-2 text-left hover:bg-gray-50 cursor-pointer"
+          >
+            Clear formatting
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShowShortcuts((s) => !s);
+              closeToolbarMenus();
+            }}
+            className="w-full px-3 py-2 text-left hover:bg-gray-50 flex items-center justify-between cursor-pointer"
+          >
+            <span>Keyboard shortcuts</span>
+            {showShortcuts && <span className="text-navy font-semibold">Shown</span>}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setIsFullscreen((f) => !f);
+              closeToolbarMenus();
+            }}
+            className="w-full px-3 py-2 text-left hover:bg-gray-50 cursor-pointer"
+          >
+            {isFullscreen ? "Exit fullscreen" : "Fullscreen writing mode"}
+          </button>
         </div>
-      </div>
+      </EditorPopover>
 
       {/* Contextual Table Editing Controls */}
       {isInTable && (
@@ -1453,105 +1455,108 @@ export default function TipTapEditor({
         onRemove={isEditingExistingImage ? handleRemoveModalImage : undefined}
       />
 
-      {/* Social Media Embed Modal Dialog */}
-      {showEmbedModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-xl shadow-xl border border-gray-200 max-w-lg w-full p-5 space-y-4 font-sans">
-            <div className="flex items-center justify-between pb-2 border-b border-gray-200">
-              <div className="flex items-center gap-2">
-                <span className="p-1.5 rounded-md bg-navy text-saffron">
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth="2"
-                      d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"
-                    />
-                  </svg>
-                </span>
-                <h3 className="text-base font-bold text-navy">Embed Social Media</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowEmbedModal(false)}
-                className="text-gray-400 hover:text-gray-600 p-1 rounded-md cursor-pointer"
-              >
-                &#10005;
-              </button>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Paste a link (YouTube, X/Twitter, Instagram, LinkedIn)
-              </label>
-              <input
-                type="url"
-                value={embedUrl}
-                onChange={(e) => handleUrlChange(e.target.value)}
-                placeholder="https://www.youtube.com/watch?v=... or https://x.com/..."
-                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-navy outline-none"
-                autoFocus
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    handleInsertEmbed();
-                  } else if (e.key === "Escape") {
-                    setShowEmbedModal(false);
-                  }
-                }}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="text-[11px] font-medium text-gray-500">Supported Platforms:</div>
-              <div className="flex flex-wrap gap-1.5 text-xs">
-                {(
-                  [
-                    { id: "youtube", label: "YouTube", active: "bg-red-600 text-white border-red-600" },
-                    { id: "twitter", label: "X (Twitter)", active: "bg-black text-white border-black" },
-                    { id: "instagram", label: "Instagram", active: "bg-pink-600 text-white border-pink-600" },
-                    { id: "linkedin", label: "LinkedIn", active: "bg-[#0A66C2] text-white border-[#0A66C2]" },
-                  ] as const
-                ).map((p) => (
-                  <span
-                    key={p.id}
-                    className={`px-2 py-0.5 rounded-full border transition-all ${
-                      detectedPlatform === p.id
-                        ? `${p.active} font-bold shadow-xs`
-                        : "bg-gray-100 text-gray-600 border-gray-200"
-                    }`}
-                  >
-                    {p.label}
+      {/* Social Media Embed Modal Dialog (Portaled) */}
+      {showEmbedModal &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 font-sans">
+            <div className="bg-white rounded-xl shadow-xl border border-gray-200 max-w-lg w-full p-5 space-y-4">
+              <div className="flex items-center justify-between pb-2 border-b border-gray-200">
+                <div className="flex items-center gap-2">
+                  <span className="p-1.5 rounded-md bg-navy text-saffron">
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth="2"
+                        d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"
+                      />
+                    </svg>
                   </span>
-                ))}
+                  <h3 className="text-base font-bold text-navy">Embed Social Media</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowEmbedModal(false)}
+                  className="text-gray-400 hover:text-gray-600 p-1 rounded-md cursor-pointer"
+                >
+                  &#10005;
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Paste a link (YouTube, X/Twitter, Instagram, LinkedIn)
+                </label>
+                <input
+                  type="url"
+                  value={embedUrl}
+                  onChange={(e) => handleUrlChange(e.target.value)}
+                  placeholder="https://www.youtube.com/watch?v=... or https://x.com/..."
+                  className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-navy outline-none"
+                  autoFocus
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleInsertEmbed();
+                    } else if (e.key === "Escape") {
+                      setShowEmbedModal(false);
+                    }
+                  }}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-medium text-gray-500">Supported Platforms:</div>
+                <div className="flex flex-wrap gap-1.5 text-xs">
+                  {(
+                    [
+                      { id: "youtube", label: "YouTube", active: "bg-red-600 text-white border-red-600" },
+                      { id: "twitter", label: "X (Twitter)", active: "bg-black text-white border-black" },
+                      { id: "instagram", label: "Instagram", active: "bg-pink-600 text-white border-pink-600" },
+                      { id: "linkedin", label: "LinkedIn", active: "bg-[#0A66C2] text-white border-[#0A66C2]" },
+                    ] as const
+                  ).map((p) => (
+                    <span
+                      key={p.id}
+                      className={`px-2 py-0.5 rounded-full border transition-all ${
+                        detectedPlatform === p.id
+                          ? `${p.active} font-bold shadow-xs`
+                          : "bg-gray-100 text-gray-600 border-gray-200"
+                      }`}
+                    >
+                      {p.label}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              {embedError && (
+                <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                  {embedError}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-200">
+                <button
+                  type="button"
+                  onClick={() => setShowEmbedModal(false)}
+                  className="px-3.5 py-1.5 text-xs font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleInsertEmbed}
+                  className="px-4 py-1.5 text-xs font-semibold text-white bg-navy hover:bg-navy/90 rounded-lg cursor-pointer"
+                >
+                  Insert Embed
+                </button>
               </div>
             </div>
-
-            {embedError && (
-              <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
-                {embedError}
-              </div>
-            )}
-
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-200">
-              <button
-                type="button"
-                onClick={() => setShowEmbedModal(false)}
-                className="px-3.5 py-1.5 text-xs font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleInsertEmbed}
-                className="px-4 py-1.5 text-xs font-semibold text-white bg-navy hover:bg-navy/90 rounded-lg cursor-pointer"
-              >
-                Insert Embed
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
 
       {/* Editor Content Area with Placeholder */}
       <div

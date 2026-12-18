@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { isInternalArticleOrSiteHref, validateSafeHref } from "@/lib/urlSafety";
 import type { PublishedPickerArticle } from "./AlsoReadModal";
 
@@ -125,9 +126,11 @@ function LinkDialogModalContent({
     onClose();
   };
 
-  return (
+  if (typeof document === "undefined") return null;
+
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="link-dialog-title"
@@ -309,6 +312,7 @@ function LinkDialogModalContent({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

@@ -42,37 +42,24 @@ export default async function EditArticlePage({ params }: EditArticlePageProps) 
   }
 
   return (
-    <div className="max-w-7xl mx-auto space-y-6 font-sans">
-      {/* Breadcrumb & Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-gray-200">
-        <div>
-          <div className="flex items-center space-x-2 text-xs text-gray-500 mb-2">
-            <Link href="/admin" className="hover:text-navy hover:underline">
-              Admin
-            </Link>
-            <span>/</span>
-            <Link href="/admin/articles" className="hover:text-navy hover:underline">
-              Articles
-            </Link>
-            <span>/</span>
-            <span className="text-gray-700 font-semibold truncate max-w-[200px]">
-              {article.title}
-            </span>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="w-2.5 h-7 bg-saffron rounded-xs" />
-            <h1 className="font-playfair text-2xl sm:text-3xl font-bold text-navy tracking-tight">
-              Edit Article
-            </h1>
-          </div>
+    <div className="max-w-[1440px] mx-auto space-y-4 font-sans">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-xl sm:text-2xl font-bold text-navy tracking-tight">
+            Edit Article
+          </h1>
+          <p className="text-xs text-gray-500 truncate max-w-xl mt-0.5">
+            {article.title}
+          </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           {article.status === "published" && (
             <Link
               href={`/article/${article.slug}`}
               target="_blank"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 text-xs font-semibold transition-colors shadow-2xs"
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 text-xs font-semibold transition-colors shadow-2xs"
             >
               <span>View Live</span>
               <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -83,9 +70,9 @@ export default async function EditArticlePage({ params }: EditArticlePageProps) 
 
           <Link
             href="/admin/articles"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 text-xs font-semibold transition-colors shadow-2xs"
+            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 text-xs font-semibold transition-colors shadow-2xs"
           >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
             </svg>
             <span>Back to Articles</span>

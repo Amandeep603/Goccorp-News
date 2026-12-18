@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { validateImageUrlInput } from "@/lib/urlSafety";
 import type {
   EditorialImageAlign,
@@ -360,21 +361,22 @@ function ImageInsertModalContent({
   };
 
   const isUrlValid = Boolean(imageUrl && validateImageUrlInput(imageUrl).valid);
+  if (typeof document === "undefined") return null;
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="editorial-image-modal-title"
       onPaste={handleModalPaste}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-navy/60 backdrop-blur-xs p-3 sm:p-4 font-sans"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-navy/60 backdrop-blur-xs p-3 sm:p-4 font-sans"
     >
       <div className="bg-white rounded-xl shadow-2xl border border-gray-200 w-full max-w-[680px] max-h-[90vh] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="bg-navy text-white px-5 py-3.5 flex items-center justify-between shrink-0">
           <h2
             id="editorial-image-modal-title"
-            className="font-playfair font-bold text-lg tracking-tight"
+            className="text-base font-bold tracking-tight"
           >
             {isEditingExisting ? "Edit Image" : "Add Image"}
           </h2>
@@ -926,6 +928,7 @@ function ImageInsertModalContent({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

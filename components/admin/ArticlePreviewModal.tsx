@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import ArticleView, { type ArticleData } from "@/components/public/ArticleView";
 
 interface ArticlePreviewModalProps {
@@ -126,12 +127,14 @@ function ArticlePreviewModalContent({
     }
   };
 
-  return (
+  if (typeof document === "undefined") return null;
+
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="article-preview-modal-title"
-      className="fixed inset-0 z-50 bg-navy/75 backdrop-blur-xs flex flex-col font-sans"
+      className="fixed inset-0 z-[80] bg-navy/75 backdrop-blur-xs flex flex-col font-sans"
     >
       {/* Top Preview Control Bar */}
       <div className="bg-navy text-white border-b border-white/15 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0">
@@ -248,6 +251,7 @@ function ArticlePreviewModalContent({
           />
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
