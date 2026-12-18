@@ -252,3 +252,140 @@ export const EDITORIAL_TEMPLATES: ArticleTemplate[] = [
     `.trim(),
   },
 ];
+
+export const ALSO_READ_LABEL_OPTIONS = [
+  { value: "ALSO READ", label: "Also Read" },
+  { value: "READ MORE", label: "Read More" },
+  { value: "RELATED NEWS", label: "Related News" },
+] as const;
+
+export type AlsoReadLabel = (typeof ALSO_READ_LABEL_OPTIONS)[number]["value"];
+
+export function normalizeAlsoReadLabel(raw: string | null | undefined): AlsoReadLabel {
+  const upper = (raw || "").trim().toUpperCase();
+  if (upper === "READ MORE") return "READ MORE";
+  if (upper === "RELATED NEWS") return "RELATED NEWS";
+  return "ALSO READ";
+}
+
+const ALLOWED_PASTE_ALIGN = /^(left|center|right|justify)$/i;
+
+/**
+ * Sanitizes and normalizes pasted rich HTML (including Microsoft Word and Google Docs)
+ * so useful semantic formatting is kept while scripts, Word XML, and font/size noise are stripped.
+ */
+export function cleanPastedEditorialHtml(rawHtml: string): string {
+  if (!rawHtml) return "";
+
+  let html = rawHtml
+    // Strip Word conditional comments & HTML comments
+    .replace(/<!--[\s\S]*?-->/g, "")
+    // Strip XML processing instructions & Word XML blocks
+    .replace(/<\?xml[\s\S]*?\?>/gi, "")
+    .replace(/<xml\b[^>]*>[\s\S]*?<\/xml>/gi, "")
+    .replace(/<\/?(?:o|w|m|v):[a-z0-9_-]+[^>]*>/gi, "")
+    // Strip scripts, styles, meta, link tags
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
+    .replace(/<(?:meta|link)\b[^>]*>/gi, "")
+    // Strip inline event handlers and unsafe URI schemes
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(
+      /\s(href|src)\s*=\s*(?:"\s*(?:javascript|vbscript|data:text\/html)[^"]*"|'\s*(?:javascript|vbscript|data:text\/html)[^']*')/gi,
+      ""
+    );
+
+  // Unwrap Google Docs wrapper `<b style="font-weight:normal">` -> `<span ...>`
+  html = html.replace(
+    /<b\b([^>]*font-weight\s*:\s*(?:normal|400)[^>]*)>([\s\S]*?)<\/b>/gi,
+    "<span$1>$2</span>"
+  );
+
+  // Convert legacy `<font color="...">` to `<span style="color: ...">`
+  html = html.replace(
+    /<font\b([^>]*)color\s*=\s*["']([^"']+)["']([^>]*)>/gi,
+    (_m, before, color, after) => {
+      const cleanColor = color.trim();
+      return /^(?:#[0-9a-f]{3,6}|rgb\([\d,\s]+\))$/i.test(cleanColor)
+        ? `<span style="color: ${cleanColor}"${before}${after}>`
+        : `<span${before}${after}>`;
+    }
+  ).replace(/<\/font>/gi, "</span>");
+
+  // Remove Mso* CSS classes
+  html = html.replace(/\sclass\s*=\s*(?:"([^"]*)"|'([^']*)')/gi, (_m, dq, sq) => {
+    const raw = (dq ?? sq ?? "").trim();
+    const kept = raw
+      .split(/\s+/)
+      .filter((cls: string) => cls && !/^Mso/i.test(cls) && !/^Apple-/i.test(cls));
+    return kept.length > 0 ? ` class="${kept.join(" ")}"` : "";
+  });
+
+  // Filter inline style declarations: remove Word/Docs font-family, font-size, mso-*, etc.
+  html = html.replace(/\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi, (_m, dq, sq) => {
+    const rawStyle = dq ?? sq ?? "";
+    const keptDecls: string[] = [];
+
+    for (const decl of rawStyle.split(";")) {
+      const colonIdx = decl.indexOf(":");
+      if (colonIdx === -1) continue;
+      const prop = decl.slice(0, colonIdx).trim().toLowerCase();
+      const val = decl.slice(colonIdx + 1).trim();
+      if (!prop || !val || prop.startsWith("mso-")) continue;
+
+      if (prop === "text-align" && ALLOWED_PASTE_ALIGN.test(val)) {
+        keptDecls.push(`text-align: ${val.toLowerCase()}`);
+      } else if (prop === "font-weight") {
+        if (/^(bold|[6-9]00)$/i.test(val)) keptDecls.push("font-weight: bold");
+      } else if (prop === "font-style" && /^italic$/i.test(val)) {
+        keptDecls.push("font-style: italic");
+      } else if (prop === "text-decoration" || prop === "text-decoration-line") {
+        if (/underline/i.test(val)) keptDecls.push("text-decoration: underline");
+        else if (/line-through/i.test(val)) keptDecls.push("text-decoration: line-through");
+      } else if (prop === "vertical-align" && /^(super|sub)$/i.test(val)) {
+        keptDecls.push(`vertical-align: ${val.toLowerCase()}`);
+      } else if (prop === "color") {
+        const lower = val.toLowerCase();
+        if (
+          lower !== "black" &&
+          lower !== "#000" &&
+          lower !== "#000000" &&
+          lower !== "rgb(0, 0, 0)" &&
+          lower !== "windowtext" &&
+          /^(?:#(?:[0-9a-f]{3}|[0-9a-f]{6})|rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\))$/i.test(
+            val
+          )
+        ) {
+          keptDecls.push(`color: ${val}`);
+        }
+      } else if (prop === "background-color" || prop === "background") {
+        const lower = val.toLowerCase();
+        if (
+          lower !== "transparent" &&
+          lower !== "white" &&
+          lower !== "#fff" &&
+          lower !== "#ffffff" &&
+          lower !== "rgb(255, 255, 255)" &&
+          /^(?:#(?:[0-9a-f]{3}|[0-9a-f]{6})|rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\))$/i.test(
+            val
+          )
+        ) {
+          keptDecls.push(`background-color: ${val}`);
+        }
+      } else if (prop === "margin-left" || prop === "padding-left") {
+        const m = val.match(/^(\d+(?:\.\d+)?)(px|pt|rem|em)$/i);
+        if (m) {
+          const num = Number(m[1]);
+          const unit = m[2].toLowerCase();
+          const px = unit === "pt" ? Math.round(num * 1.333) : unit === "px" ? num : num * 16;
+          if (px >= 12) {
+            keptDecls.push(`margin-left: ${Math.min(160, Math.round(px))}px`);
+          }
+        }
+      }
+    }
+
+    return keptDecls.length > 0 ? ` style="${keptDecls.join("; ")}"` : "";
+  });
+
+  return html;
+}

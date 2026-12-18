@@ -43,9 +43,16 @@ export const DEFAULT_SITE_DESCRIPTION =
 export const DEFAULT_OG_IMAGE = "/logo.png";
 
 export const OFFICIAL_LINKEDIN_URL = "https://www.linkedin.com/company/govcorpnews/";
+export const OFFICIAL_X_URL = "https://x.com/GovCorpNews";
+export const OFFICIAL_WHATSAPP_CHANNEL_URL =
+  "https://whatsapp.com/channel/0029Vb8yuw7D38CTFJe1VA3J";
 export const OFFICIAL_EMAIL = "news@govcorpnews.com";
 
-export const SOCIAL_LINKS = [OFFICIAL_LINKEDIN_URL];
+export const SOCIAL_LINKS = [
+  OFFICIAL_LINKEDIN_URL,
+  OFFICIAL_X_URL,
+  OFFICIAL_WHATSAPP_CHANNEL_URL,
+];
 
 export const EDITORIAL_CONTACT = {
   email: OFFICIAL_EMAIL,

@@ -104,12 +104,34 @@ export function validateImageUrlInput(rawUrl: string): UrlValidationResult {
 }
 
 /**
- * Validates editor hyperlink targets, rejecting script/data URIs.
+ * Returns true when an href points to an internal site path, fragment, or govcorpnews.com origin.
+ */
+export function isInternalArticleOrSiteHref(rawHref: string): boolean {
+  const cleaned = (rawHref || "").replace(/[\u0000-\u001F\u007F]/g, "").trim();
+  if (!cleaned) return false;
+  if (cleaned.startsWith("#")) return true;
+  if (cleaned.startsWith("/") && !cleaned.startsWith("//")) return true;
+
+  try {
+    const parsed = new URL(cleaned);
+    const host = parsed.hostname.toLowerCase();
+    return host === "govcorpnews.com" || host === "www.govcorpnews.com";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Validates editor hyperlink targets, rejecting script/data URIs and control-char obfuscation.
  */
 export function validateSafeHref(rawHref: string): UrlValidationResult {
-  const trimmed = (rawHref || "").trim();
+  const trimmed = (rawHref || "").replace(/[\u0000-\u001F\u007F]/g, "").trim();
   if (!trimmed) {
     return { valid: false, error: "Please enter a link URL." };
+  }
+
+  if (trimmed.length > 2000) {
+    return { valid: false, error: "Link URL is too long." };
   }
 
   if (trimmed.startsWith("#")) {
@@ -117,6 +139,9 @@ export function validateSafeHref(rawHref: string): UrlValidationResult {
   }
 
   if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+    if (/[\s<>"'`]/.test(trimmed)) {
+      return { valid: false, error: "Relative link contains invalid characters." };
+    }
     return { valid: true, url: trimmed };
   }
 

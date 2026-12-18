@@ -6,13 +6,15 @@ export async function executeSearch({
   q,
   page = 1,
   limit = 20,
+  picker = false,
 }: {
   q: string;
   page?: number;
   limit?: number;
+  picker?: boolean;
 }) {
   const trimmed = q.trim();
-  if (!trimmed) {
+  if (!trimmed && !picker) {
     return {
       articles: [],
       total: 0,
@@ -23,28 +25,33 @@ export async function executeSearch({
 
   const skip = (page - 1) * limit;
 
-  // Find tags matching query
-  const matchingTags = await prisma.tag.findMany({
-    where: {
-      name: { contains: trimmed, mode: "insensitive" },
-    },
-    select: { id: true },
-  });
-  const matchingTagIds = matchingTags.map((t) => t.id);
+  // Find tags matching query when a query string is provided
+  const matchingTagIds = trimmed
+    ? (
+        await prisma.tag.findMany({
+          where: {
+            name: { contains: trimmed, mode: "insensitive" },
+          },
+          select: { id: true },
+        })
+      ).map((t) => t.id)
+    : [];
 
-  const whereClause: Prisma.ArticleWhereInput = {
-    AND: [
-      getPublicArticleWhere(),
-      {
-        OR: [
-          { title: { contains: trimmed, mode: "insensitive" } },
-          { summary: { contains: trimmed, mode: "insensitive" } },
-          ...(matchingTagIds.length > 0 ? [{ tagIds: { hasSome: matchingTagIds } }] : []),
-          { company: { name: { contains: trimmed, mode: "insensitive" } } },
+  const whereClause: Prisma.ArticleWhereInput = trimmed
+    ? {
+        AND: [
+          getPublicArticleWhere(),
+          {
+            OR: [
+              { title: { contains: trimmed, mode: "insensitive" } },
+              { summary: { contains: trimmed, mode: "insensitive" } },
+              ...(matchingTagIds.length > 0 ? [{ tagIds: { hasSome: matchingTagIds } }] : []),
+              { company: { name: { contains: trimmed, mode: "insensitive" } } },
+            ],
+          },
         ],
-      },
-    ],
-  };
+      }
+    : getPublicArticleWhere();
 
   const [total, articles] = await Promise.all([
     prisma.article.count({ where: whereClause }),

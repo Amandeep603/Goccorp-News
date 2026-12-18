@@ -2,7 +2,6 @@
 
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import LinkExtension from "@tiptap/extension-link";
 import TextAlign from "@tiptap/extension-text-align";
 import Underline from "@tiptap/extension-underline";
 import { Table } from "@tiptap/extension-table";
@@ -15,10 +14,24 @@ import EditorialImageExtension, {
   type EditorialImageAttributes,
 } from "./EditorialImageExtension";
 import EditorialBlockExtension from "./EditorialBlockExtension";
+import AlsoReadExtension, { type AlsoReadAttributes } from "./AlsoReadExtension";
+import type { AlsoReadEditEventDetail } from "./AlsoReadNodeView";
+import AlsoReadModal from "./AlsoReadModal";
+import LinkDialogModal from "./LinkDialogModal";
 import ImageInsertModal from "./ImageInsertModal";
-import { validateSocialUrl, SocialPlatform } from "@/lib/socialEmbed";
-import { validateSafeHref } from "@/lib/urlSafety";
 import {
+  EDITORIAL_HIGHLIGHT_COLORS,
+  EDITORIAL_TEXT_COLORS,
+  EditorialHighlightExtension,
+  EditorialIndentExtension,
+  EditorialLinkExtension,
+  EditorialSubscriptExtension,
+  EditorialSuperscriptExtension,
+  EditorialTextStyleExtension,
+} from "./EditorialMarksExtensions";
+import { validateSocialUrl, SocialPlatform } from "@/lib/socialEmbed";
+import {
+  cleanPastedEditorialHtml,
   computeWritingMetrics,
   EDITORIAL_TEMPLATES,
   KEY_HIGHLIGHTS_SNIPPET,
@@ -36,13 +49,12 @@ interface TipTapEditorProps {
   onSelectTemplate?: (template: ArticleTemplate) => void;
 }
 
-function stripDangerousPastedHtml(html: string): string {
-  if (!html) return "";
-  return html
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, "")
-    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-    .replace(/\s(href|src)\s*=\s*(?:"\s*(?:javascript|vbscript|data:text\/html)[^"]*"|'\s*(?:javascript|vbscript|data:text\/html)[^']*')/gi, "");
+type ToolbarMenu = "color" | "highlight" | "align" | "more" | null;
+
+interface SavedLinkSelection {
+  from: number;
+  to: number;
+  originalText: string;
 }
 
 export default function TipTapEditor({
@@ -66,31 +78,32 @@ export default function TipTapEditor({
   >(undefined);
   const [isEditingExistingImage, setIsEditingExistingImage] = useState(false);
 
-  const [showLinkPopover, setShowLinkPopover] = useState(false);
-  const [linkUrl, setLinkUrl] = useState("");
-  const [linkError, setLinkError] = useState("");
-  const [savedSelection, setSavedSelection] = useState<{ from: number; to: number } | null>(
-    null
-  );
+  const [showLinkModal, setShowLinkModal] = useState(false);
+  const [linkInitialText, setLinkInitialText] = useState("");
+  const [linkInitialUrl, setLinkInitialUrl] = useState("");
+  const [linkInitialNewTab, setLinkInitialNewTab] = useState(false);
+  const [savedSelection, setSavedSelection] = useState<SavedLinkSelection | null>(null);
   const [isEditingExistingLink, setIsEditingExistingLink] = useState(false);
+
+  const [showAlsoReadModal, setShowAlsoReadModal] = useState(false);
+  const [editingAlsoRead, setEditingAlsoRead] = useState<AlsoReadEditEventDetail | null>(null);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
-  const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [activeToolbarMenu, setActiveToolbarMenu] = useState<ToolbarMenu>(null);
   const [showMoreTemplates, setShowMoreTemplates] = useState(false);
   const [inlineUploadStatus, setInlineUploadStatus] = useState<{
     state: "idle" | "uploading" | "error";
     message?: string;
   }>({ state: "idle" });
+
   const editorRef = useRef<ReturnType<typeof useEditor>>(null);
-  const moreMenuRef = useRef<HTMLDivElement>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const openLinkDialogRef = useRef<(() => void) | null>(null);
 
   // Upload pasted or dropped image files to durable storage (never embed base64)
   const uploadAndInsertInlineFile = useCallback(
-    async (
-      file: File,
-      targetEditor: NonNullable<ReturnType<typeof useEditor>>
-    ) => {
+    async (file: File, targetEditor: NonNullable<ReturnType<typeof useEditor>>) => {
       if (!file.type.startsWith("image/")) return;
       if (file.size > 5 * 1024 * 1024) {
         setInlineUploadStatus({
@@ -155,18 +168,15 @@ export default function TipTapEditor({
         alignments: ["left", "center", "right", "justify"],
         defaultAlignment: "left",
       }),
-      LinkExtension.configure({
-        openOnClick: false,
-        autolink: false,
-        linkOnPaste: false,
-        HTMLAttributes: {
-          target: "_blank",
-          rel: "noopener noreferrer",
-          class: "text-saffron underline hover:text-[#d95b00] transition-colors",
-        },
-      }),
+      EditorialTextStyleExtension,
+      EditorialHighlightExtension,
+      EditorialSuperscriptExtension,
+      EditorialSubscriptExtension,
+      EditorialIndentExtension,
+      EditorialLinkExtension,
       EditorialImageExtension,
       EditorialBlockExtension,
+      AlsoReadExtension,
       SocialEmbedExtension,
       Table.configure({
         resizable: false,
@@ -182,10 +192,23 @@ export default function TipTapEditor({
     editorProps: {
       attributes: {
         class:
-          "prose max-w-none min-h-[320px] p-4 sm:p-5 focus:outline-none text-gray-800 text-sm sm:text-base leading-relaxed font-sans",
+          "prose max-w-none min-h-[340px] p-4 sm:p-5 focus:outline-none text-gray-800 text-sm sm:text-base leading-relaxed font-sans",
       },
       transformPastedHTML(html) {
-        return stripDangerousPastedHtml(html);
+        return cleanPastedEditorialHtml(html);
+      },
+      handleKeyDown(_view, event) {
+        if (
+          (event.ctrlKey || event.metaKey) &&
+          !event.altKey &&
+          !event.shiftKey &&
+          event.key.toLowerCase() === "k"
+        ) {
+          event.preventDefault();
+          openLinkDialogRef.current?.();
+          return true;
+        }
+        return false;
       },
       handlePaste(_view, event) {
         const items = event.clipboardData?.items;
@@ -221,10 +244,37 @@ export default function TipTapEditor({
     immediatelyRender: false,
   });
 
-  // Stable reference for handlePaste/handleDrop closure without recreating editor
+  // Hyperlink Dialog trigger preserving exact selection
+  const handleOpenLinkDialog = useCallback(() => {
+    if (!editor) return;
+    setActiveToolbarMenu(null);
+
+    const isLinkActive = editor.isActive("link");
+    if (isLinkActive && editor.state.selection.from === editor.state.selection.to) {
+      editor.commands.extendMarkRange("link");
+    }
+
+    const { from, to } = editor.state.selection;
+    const originalText =
+      from !== to ? editor.state.doc.textBetween(from, to, " ") : "";
+    const linkAttrs = isLinkActive ? editor.getAttributes("link") : {};
+
+    setSavedSelection({ from, to, originalText });
+    setIsEditingExistingLink(isLinkActive);
+    setLinkInitialText(originalText);
+    setLinkInitialUrl(typeof linkAttrs.href === "string" ? linkAttrs.href : "");
+    setLinkInitialNewTab(linkAttrs.target === "_blank");
+    setShowLinkModal(true);
+  }, [editor]);
+
+  // Keep refs updated cleanly outside render
   useEffect(() => {
     editorRef.current = editor;
   }, [editor]);
+
+  useEffect(() => {
+    openLinkDialogRef.current = handleOpenLinkDialog;
+  }, [handleOpenLinkDialog]);
 
   // Sync external value changes (initial fetch, template insert, local draft restore)
   useEffect(() => {
@@ -233,7 +283,7 @@ export default function TipTapEditor({
     }
   }, [value, editor]);
 
-  // Listen for node-view click to edit existing inline image attributes
+  // Listen for node-view click to edit existing inline image or Also Read block
   useEffect(() => {
     const onEditInline = (ev: Event) => {
       const detail = (ev as CustomEvent<EditorialImageAttributes>).detail;
@@ -242,22 +292,32 @@ export default function TipTapEditor({
       setIsEditingExistingImage(true);
       setShowImageModal(true);
     };
+    const onEditAlsoRead = (ev: Event) => {
+      const detail = (ev as CustomEvent<AlsoReadEditEventDetail>).detail;
+      if (!detail) return;
+      setEditingAlsoRead(detail);
+      setShowAlsoReadModal(true);
+    };
     window.addEventListener("govcorp-edit-inline-image", onEditInline);
-    return () => window.removeEventListener("govcorp-edit-inline-image", onEditInline);
+    window.addEventListener("govcorp-edit-also-read", onEditAlsoRead);
+    return () => {
+      window.removeEventListener("govcorp-edit-inline-image", onEditInline);
+      window.removeEventListener("govcorp-edit-also-read", onEditAlsoRead);
+    };
   }, []);
 
-  // Close More menu on outside click or Escape
+  // Close open toolbar dropdowns on outside click or Escape
   useEffect(() => {
-    if (!showMoreMenu) return;
+    if (!activeToolbarMenu) return;
     const onMouseDown = (e: MouseEvent) => {
-      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
-        setShowMoreMenu(false);
+      if (toolbarRef.current && !toolbarRef.current.contains(e.target as Node)) {
+        setActiveToolbarMenu(null);
         setShowMoreTemplates(false);
       }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        setShowMoreMenu(false);
+        setActiveToolbarMenu(null);
         setShowMoreTemplates(false);
       }
     };
@@ -267,19 +327,33 @@ export default function TipTapEditor({
       document.removeEventListener("mousedown", onMouseDown);
       window.removeEventListener("keydown", onKey);
     };
-  }, [showMoreMenu]);
+  }, [activeToolbarMenu]);
 
-  // Escape key exits fullscreen writing mode if modals are closed
+  // Escape exits fullscreen when dialogs/menus are closed
   useEffect(() => {
     if (!isFullscreen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !showImageModal && !showEmbedModal && !showLinkPopover && !showMoreMenu) {
+      if (
+        e.key === "Escape" &&
+        !showImageModal &&
+        !showEmbedModal &&
+        !showLinkModal &&
+        !showAlsoReadModal &&
+        !activeToolbarMenu
+      ) {
         setIsFullscreen(false);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [isFullscreen, showImageModal, showEmbedModal, showLinkPopover, showMoreMenu]);
+  }, [
+    isFullscreen,
+    showImageModal,
+    showEmbedModal,
+    showLinkModal,
+    showAlsoReadModal,
+    activeToolbarMenu,
+  ]);
 
   // Real-time embed URL platform detection
   const handleUrlChange = (val: string) => {
@@ -306,7 +380,7 @@ export default function TipTapEditor({
     if (!check.valid || !check.info) {
       setEmbedError(
         check.error ||
-        "Invalid link. Please paste a valid URL from YouTube, X/Twitter, Instagram, or LinkedIn."
+          "Invalid link. Please paste a valid URL from YouTube, X/Twitter, Instagram, or LinkedIn."
       );
       return;
     }
@@ -329,84 +403,59 @@ export default function TipTapEditor({
     setDetectedPlatform(null);
   };
 
-  // Link management handlers
-  const handleToggleLinkPopover = () => {
-    if (!editor) return;
-
-    if (showLinkPopover) {
-      setShowLinkPopover(false);
-      setSavedSelection(null);
-      setLinkError("");
-      return;
-    }
-
-    const { from, to } = editor.state.selection;
-    setSavedSelection({ from, to });
-    const isLinkActive = editor.isActive("link");
-    setIsEditingExistingLink(isLinkActive);
-    setLinkError("");
-    setLinkUrl(isLinkActive ? editor.getAttributes("link").href || "" : "");
-    setShowLinkPopover(true);
-  };
-
-  const handleApplyLink = () => {
-    if (!editor) return;
-    const raw = linkUrl.trim();
-    if (!raw) {
-      handleRemoveLink();
-      return;
-    }
-
-    const safeCheck = validateSafeHref(raw);
-    if (!safeCheck.valid || !safeCheck.url) {
-      setLinkError(safeCheck.error || "Invalid or unsafe link URL.");
-      return;
-    }
-
-    const safeUrl = safeCheck.url;
-
-    if (savedSelection) {
-      if (savedSelection.from === savedSelection.to && !isEditingExistingLink) {
-        editor
-          .chain()
-          .focus()
-          .setTextSelection(savedSelection)
-          .insertContent({
-            type: "text",
-            text: safeUrl,
-            marks: [
-              {
-                type: "link",
-                attrs: {
-                  href: safeUrl,
-                  target: "_blank",
-                  rel: "noopener noreferrer",
-                },
-              },
-            ],
-          })
-          .run();
-      } else {
-        editor
-          .chain()
-          .focus()
-          .setTextSelection(savedSelection)
-          .extendMarkRange("link")
-          .setLink({ href: safeUrl, target: "_blank", rel: "noopener noreferrer" })
-          .run();
-      }
-    } else {
+  const handleCloseLinkModal = () => {
+    setShowLinkModal(false);
+    if (editor && savedSelection) {
       editor
         .chain()
         .focus()
-        .extendMarkRange("link")
-        .setLink({ href: safeUrl, target: "_blank", rel: "noopener noreferrer" })
+        .setTextSelection({ from: savedSelection.from, to: savedSelection.to })
         .run();
     }
+    setSavedSelection(null);
+  };
 
-    setShowLinkPopover(false);
-    setLinkUrl("");
-    setLinkError("");
+  const handleApplyLink = ({
+    text,
+    url,
+    openInNewTab,
+  }: {
+    text: string;
+    url: string;
+    openInNewTab: boolean;
+  }) => {
+    if (!editor) return;
+
+    const linkAttrs = openInNewTab
+      ? { href: url, target: "_blank", rel: "noopener noreferrer" }
+      : { href: url, target: null, rel: null };
+
+    if (savedSelection) {
+      const hasRange = savedSelection.from !== savedSelection.to;
+      if (!hasRange || text !== savedSelection.originalText) {
+        editor
+          .chain()
+          .focus()
+          .setTextSelection({ from: savedSelection.from, to: savedSelection.to })
+          .insertContent({
+            type: "text",
+            text,
+            marks: [{ type: "link", attrs: linkAttrs }],
+          })
+          .run();
+      } else {
+        // Preserve existing nested formatting (bold/italic) while attaching link mark
+        editor
+          .chain()
+          .focus()
+          .setTextSelection({ from: savedSelection.from, to: savedSelection.to })
+          .setLink(linkAttrs)
+          .run();
+      }
+    } else {
+      editor.chain().focus().extendMarkRange("link").setLink(linkAttrs).run();
+    }
+
     setSavedSelection(null);
   };
 
@@ -416,22 +465,46 @@ export default function TipTapEditor({
       editor
         .chain()
         .focus()
-        .setTextSelection(savedSelection)
+        .setTextSelection({ from: savedSelection.from, to: savedSelection.to })
         .extendMarkRange("link")
         .unsetLink()
         .run();
     } else {
       editor.chain().focus().extendMarkRange("link").unsetLink().run();
     }
-
-    setShowLinkPopover(false);
-    setLinkUrl("");
-    setLinkError("");
     setSavedSelection(null);
+  };
+
+  const handleOpenAlsoReadModal = () => {
+    setActiveToolbarMenu(null);
+    setEditingAlsoRead(null);
+    setShowAlsoReadModal(true);
+  };
+
+  const handleConfirmAlsoRead = (values: AlsoReadAttributes) => {
+    if (!editor) return;
+    if (editingAlsoRead && typeof editingAlsoRead.pos === "number") {
+      editor
+        .chain()
+        .focus()
+        .setNodeSelection(editingAlsoRead.pos)
+        .updateAlsoReadBlock(values)
+        .run();
+    } else {
+      editor.chain().focus().insertAlsoReadBlock(values).run();
+    }
+    setEditingAlsoRead(null);
+  };
+
+  const handleRemoveAlsoRead = () => {
+    if (!editor || !editingAlsoRead || typeof editingAlsoRead.pos !== "number") return;
+    editor.chain().focus().setNodeSelection(editingAlsoRead.pos).deleteSelection().run();
+    setEditingAlsoRead(null);
   };
 
   const handleOpenImageModal = () => {
     if (!editor) return;
+    setActiveToolbarMenu(null);
     if (editor.isActive("image")) {
       const attrs = editor.getAttributes("image") as EditorialImageAttributes;
       setEditingImageAttrs(attrs);
@@ -467,6 +540,18 @@ export default function TipTapEditor({
 
   const isInList = editor.isActive("bulletList") || editor.isActive("orderedList");
   const isInTable = editor.isActive("table");
+  const activeColor = (editor.getAttributes("textStyle").color as string | undefined) || "";
+  const activeHighlight = editor.isActive("highlight")
+    ? (editor.getAttributes("highlight").color as string | undefined) || "#FEF08A"
+    : "";
+
+  const activeAlign = editor.isActive({ textAlign: "center" })
+    ? "center"
+    : editor.isActive({ textAlign: "right" })
+      ? "right"
+      : editor.isActive({ textAlign: "justify" })
+        ? "justify"
+        : "left";
 
   const activeBlockValue = editor.isActive("heading", { level: 2 })
     ? "h2"
@@ -488,6 +573,31 @@ export default function TipTapEditor({
     }
   };
 
+  const handleClearFormatting = () => {
+    editor
+      .chain()
+      .focus()
+      .unsetAllMarks()
+      .clearNodes()
+      .setTextAlign("left")
+      .run();
+    const { from, to } = editor.state.selection;
+    editor.view.dispatch(
+      editor.state.tr.setNodeMarkup(
+        editor.state.doc.resolve(from).before(1),
+        undefined,
+        {
+          ...editor.state.doc.resolve(from).node(1)?.attrs,
+          indent: 0,
+        }
+      )
+    );
+    if (from !== to) {
+      editor.commands.setTextSelection({ from, to });
+    }
+    setActiveToolbarMenu(null);
+  };
+
   const fallbackMetrics =
     wordCount === undefined || readingTimeMinutes === undefined
       ? computeWritingMetrics({ title: "", summary: "", content: value })
@@ -497,8 +607,16 @@ export default function TipTapEditor({
     readingTimeMinutes ?? fallbackMetrics?.readingTimeMinutes ?? 0;
 
   const tbBtn = (active: boolean) =>
-    `p-1.5 rounded text-xs transition-colors cursor-pointer ${active ? "bg-navy text-white" : "text-gray-700 hover:bg-gray-200"
+    `p-1.5 rounded text-xs transition-colors cursor-pointer ${
+      active ? "bg-navy text-white" : "text-gray-700 hover:bg-gray-200"
     }`;
+
+  const alignIcons: Record<string, string> = {
+    left: "M4 6h16M4 12h10M4 18h14",
+    center: "M4 6h16M7 12h10M5 18h14",
+    right: "M4 6h16M10 12h10M6 18h14",
+    justify: "M4 6h16M4 12h16M4 18h16",
+  };
 
   return (
     <div
@@ -508,9 +626,12 @@ export default function TipTapEditor({
           : "relative border border-gray-300 rounded-lg bg-white shadow-2xs focus-within:ring-2 focus-within:ring-navy/30 focus-within:border-navy transition-all font-sans"
       }
     >
-      {/* Single-Row Sticky Editorial Toolbar */}
-      <div className="sticky top-0 z-20 bg-gray-50 border-b border-gray-200 px-2.5 py-2 flex flex-wrap items-center gap-1 text-xs rounded-t-lg">
-        {/* Paragraph & Heading Selector */}
+      {/* Compact Sticky Word-like Editorial Toolbar */}
+      <div
+        ref={toolbarRef}
+        className="sticky top-0 z-20 bg-gray-50 border-b border-gray-200 px-2.5 py-2 flex flex-wrap items-center gap-1 text-xs rounded-t-lg"
+      >
+        {/* Text Style Dropdown */}
         <select
           aria-label="Paragraph or Heading style"
           value={activeBlockValue}
@@ -557,10 +678,199 @@ export default function TipTapEditor({
         >
           U
         </button>
+        <button
+          type="button"
+          onClick={() => editor.chain().focus().toggleStrike().run()}
+          className={`${tbBtn(editor.isActive("strike"))} w-7 line-through font-medium`}
+          title="Strikethrough"
+          aria-label="Strikethrough"
+          aria-pressed={editor.isActive("strike")}
+        >
+          S
+        </button>
+
+        {/* Text Color Dropdown */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() =>
+              setActiveToolbarMenu((m) => (m === "color" ? null : "color"))
+            }
+            className={`${tbBtn(Boolean(activeColor) || activeToolbarMenu === "color")} px-1.5 inline-flex flex-col items-center justify-center`}
+            title="Text color"
+            aria-label="Text color"
+            aria-expanded={activeToolbarMenu === "color"}
+          >
+            <span className="font-bold leading-none text-[12px]">A</span>
+            <span
+              className="w-3.5 h-1 rounded-xs mt-0.5 border border-black/15"
+              style={{ backgroundColor: activeColor || "#1F2937" }}
+            />
+          </button>
+          {activeToolbarMenu === "color" && (
+            <div className="absolute left-0 mt-1.5 w-44 bg-white border border-gray-200 rounded-xl shadow-xl p-2 z-30">
+              <div className="text-[11px] font-semibold text-gray-500 px-1 pb-1.5">
+                Text Color
+              </div>
+              <div className="space-y-0.5">
+                {EDITORIAL_TEXT_COLORS.map((swatch) => {
+                  const isSelected = activeColor.toLowerCase() === swatch.value.toLowerCase();
+                  return (
+                    <button
+                      key={swatch.label}
+                      type="button"
+                      onClick={() => {
+                        if (!swatch.value) {
+                          editor.chain().focus().unsetColor().run();
+                        } else {
+                          editor.chain().focus().setColor(swatch.value).run();
+                        }
+                        setActiveToolbarMenu(null);
+                      }}
+                      className={`w-full px-2 py-1.5 rounded flex items-center gap-2 text-left text-xs hover:bg-gray-100 cursor-pointer ${
+                        isSelected ? "bg-navy/10 font-semibold text-navy" : "text-gray-700"
+                      }`}
+                    >
+                      <span
+                        className="w-3.5 h-3.5 rounded-full border border-gray-300 shrink-0"
+                        style={{ backgroundColor: swatch.value || "#111827" }}
+                      />
+                      <span>{swatch.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Highlight Dropdown */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() =>
+              setActiveToolbarMenu((m) => (m === "highlight" ? null : "highlight"))
+            }
+            className={`${tbBtn(Boolean(activeHighlight) || activeToolbarMenu === "highlight")} px-1.5 inline-flex flex-col items-center justify-center`}
+            title="Text highlight"
+            aria-label="Text highlight"
+            aria-expanded={activeToolbarMenu === "highlight"}
+          >
+            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="2"
+                d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"
+              />
+            </svg>
+            <span
+              className="w-3.5 h-1 rounded-xs mt-0.5 border border-black/15"
+              style={{ backgroundColor: activeHighlight || "#FEF08A" }}
+            />
+          </button>
+          {activeToolbarMenu === "highlight" && (
+            <div className="absolute left-0 mt-1.5 w-44 bg-white border border-gray-200 rounded-xl shadow-xl p-2 z-30">
+              <div className="text-[11px] font-semibold text-gray-500 px-1 pb-1.5">
+                Highlight
+              </div>
+              <div className="space-y-0.5">
+                {EDITORIAL_HIGHLIGHT_COLORS.map((swatch) => {
+                  const isSelected = activeHighlight.toLowerCase() === swatch.value.toLowerCase();
+                  return (
+                    <button
+                      key={swatch.label}
+                      type="button"
+                      onClick={() => {
+                        if (!swatch.value) {
+                          editor.chain().focus().unsetHighlight().run();
+                        } else {
+                          editor.chain().focus().setHighlight({ color: swatch.value }).run();
+                        }
+                        setActiveToolbarMenu(null);
+                      }}
+                      className={`w-full px-2 py-1.5 rounded flex items-center gap-2 text-left text-xs hover:bg-gray-100 cursor-pointer ${
+                        isSelected ? "bg-navy/10 font-semibold text-navy" : "text-gray-700"
+                      }`}
+                    >
+                      <span
+                        className="w-3.5 h-3.5 rounded border border-gray-300 shrink-0"
+                        style={{ backgroundColor: swatch.value || "#FFFFFF" }}
+                      />
+                      <span>{swatch.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
 
         <div className="h-4 w-px bg-gray-300 mx-0.5" />
 
-        {/* Lists & Blockquote */}
+        {/* Alignment Dropdown */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() =>
+              setActiveToolbarMenu((m) => (m === "align" ? null : "align"))
+            }
+            className={`${tbBtn(activeAlign !== "left" || activeToolbarMenu === "align")} inline-flex items-center gap-0.5`}
+            title={`Text alignment (${activeAlign})`}
+            aria-label="Text alignment"
+            aria-expanded={activeToolbarMenu === "align"}
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="2"
+                d={alignIcons[activeAlign]}
+              />
+            </svg>
+            <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
+            </svg>
+          </button>
+          {activeToolbarMenu === "align" && (
+            <div className="absolute left-0 mt-1.5 w-36 bg-white border border-gray-200 rounded-xl shadow-xl p-1.5 z-30 space-y-0.5">
+              {(
+                [
+                  { align: "left", label: "Align Left" },
+                  { align: "center", label: "Align Center" },
+                  { align: "right", label: "Align Right" },
+                  { align: "justify", label: "Justify" },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.align}
+                  type="button"
+                  onClick={() => {
+                    editor.chain().focus().setTextAlign(item.align).run();
+                    setActiveToolbarMenu(null);
+                  }}
+                  className={`w-full px-2.5 py-1.5 rounded flex items-center gap-2 text-xs cursor-pointer ${
+                    activeAlign === item.align
+                      ? "bg-navy text-white font-semibold"
+                      : "text-gray-700 hover:bg-gray-100"
+                  }`}
+                >
+                  <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth="2"
+                      d={alignIcons[item.align]}
+                    />
+                  </svg>
+                  <span>{item.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Lists & Indentation */}
         <button
           type="button"
           onClick={() => editor.chain().focus().toggleBulletList().run()}
@@ -570,7 +880,12 @@ export default function TipTapEditor({
           aria-pressed={editor.isActive("bulletList")}
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h16M2 6h.01M2 12h.01M2 18h.01" />
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth="2"
+              d="M4 6h16M4 12h16M4 18h16M2 6h.01M2 12h.01M2 18h.01"
+            />
           </svg>
         </button>
         <button
@@ -582,7 +897,44 @@ export default function TipTapEditor({
           aria-pressed={editor.isActive("orderedList")}
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M7 6h13M7 12h13M7 18h13M3 6h1v4M3 18h2" />
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth="2"
+              d="M7 6h13M7 12h13M7 18h13M3 6h1v4M3 18h2"
+            />
+          </svg>
+        </button>
+        <button
+          type="button"
+          onClick={() => editor.chain().focus().decreaseIndent().run()}
+          className={tbBtn(false)}
+          title="Decrease indent (Shift+Tab)"
+          aria-label="Decrease indent"
+        >
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth="2"
+              d="M20 6H9M20 12H13M20 18H9M7 8l-4 4 4 4"
+            />
+          </svg>
+        </button>
+        <button
+          type="button"
+          onClick={() => editor.chain().focus().increaseIndent().run()}
+          className={tbBtn(false)}
+          title="Increase indent (Tab)"
+          aria-label="Increase indent"
+        >
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth="2"
+              d="M20 6H9M20 12H13M20 18H9M3 8l4 4-4 4"
+            />
           </svg>
         </button>
         <button
@@ -600,18 +952,38 @@ export default function TipTapEditor({
 
         <div className="h-4 w-px bg-gray-300 mx-0.5" />
 
-        {/* Link, Image, Table */}
+        {/* Link, Also Read, Image, Table */}
         <button
           type="button"
-          onClick={handleToggleLinkPopover}
+          onClick={handleOpenLinkDialog}
           className={tbBtn(editor.isActive("link"))}
-          title={editor.isActive("link") ? "Edit or remove link" : "Insert link"}
-          aria-label={editor.isActive("link") ? "Edit or remove link" : "Insert link"}
+          title={
+            editor.isActive("link") ? "Edit or remove link (Ctrl+K)" : "Insert link (Ctrl+K)"
+          }
+          aria-label={editor.isActive("link") ? "Edit link" : "Insert link"}
           aria-pressed={editor.isActive("link")}
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth="2"
+              d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"
+            />
           </svg>
+        </button>
+        <button
+          type="button"
+          onClick={handleOpenAlsoReadModal}
+          className={`px-2 py-1 rounded text-[11px] font-semibold border transition-colors cursor-pointer ${
+            editor.isActive("alsoReadBlock")
+              ? "bg-navy text-white border-navy"
+              : "bg-white text-navy border-navy/25 hover:bg-navy/5"
+          }`}
+          title="Insert Also Read / Read More editorial block"
+          aria-label="Insert Also Read block"
+        >
+          Also Read
         </button>
         <button
           type="button"
@@ -622,7 +994,12 @@ export default function TipTapEditor({
           aria-pressed={editor.isActive("image")}
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth="2"
+              d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"
+            />
           </svg>
         </button>
         <button
@@ -640,13 +1017,18 @@ export default function TipTapEditor({
           aria-pressed={isInTable}
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 10h18M3 14h18M10 3v18M4 3h16a1 1 0 011 1v16a1 1 0 01-1 1H4a1 1 0 01-1-1V4a1 1 0 011-1z" />
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth="2"
+              d="M3 10h18M3 14h18M10 3v18M4 3h16a1 1 0 011 1v16a1 1 0 01-1 1H4a1 1 0 01-1-1V4a1 1 0 011-1z"
+            />
           </svg>
         </button>
 
         <div className="h-4 w-px bg-gray-300 mx-0.5 ml-auto" />
 
-        {/* Undo / Redo */}
+        {/* Undo / Redo / Fullscreen / More */}
         <button
           type="button"
           onClick={() => editor.chain().focus().undo().run()}
@@ -656,7 +1038,12 @@ export default function TipTapEditor({
           aria-label="Undo"
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 10h10a5 5 0 015 5v2m-15-7l4-4m-4 4l4 4" />
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth="2"
+              d="M3 10h10a5 5 0 015 5v2m-15-7l4-4m-4 4l4 4"
+            />
           </svg>
         </button>
         <button
@@ -668,45 +1055,60 @@ export default function TipTapEditor({
           aria-label="Redo"
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 10H11a5 5 0 00-5 5v2m15-7l-4-4m4 4l-4 4" />
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth="2"
+              d="M21 10H11a5 5 0 00-5 5v2m15-7l-4-4m4 4l-4 4"
+            />
           </svg>
         </button>
 
-        {/* Compact Fullscreen Icon Toggle */}
         <button
           type="button"
           onClick={() => setIsFullscreen((f) => !f)}
           className={tbBtn(isFullscreen)}
-          title={isFullscreen ? "Exit fullscreen (Esc)" : "Fullscreen mode"}
+          title={isFullscreen ? "Exit fullscreen (Esc)" : "Fullscreen writing mode"}
           aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
           aria-pressed={isFullscreen}
         >
           {isFullscreen ? (
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 9L4 4m0 0v4m0-4h4m7 5l5-5m0 0v4m0-4h-4M9 15l-5 5m0 0v-4m0 4h4m7-5l5 5m0 0v-4m0 4h-4" />
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="2"
+                d="M9 9L4 4m0 0v4m0-4h4m7 5l5-5m0 0v4m0-4h-4M9 15l-5 5m0 0v-4m0 4h4m7-5l5 5m0 0v-4m0 4h-4"
+              />
             </svg>
           ) : (
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 8V4h4m8 0h4v4m0 8v4h-4M8 20H4v-4" />
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="2"
+                d="M4 8V4h4m8 0h4v4m0 8v4h-4M8 20H4v-4"
+              />
             </svg>
           )}
         </button>
 
-        {/* More Menu */}
-        <div className="relative" ref={moreMenuRef}>
+        {/* Compact More Menu */}
+        <div className="relative">
           <button
             type="button"
             onClick={() => {
-              setShowMoreMenu((prev) => !prev);
+              setActiveToolbarMenu((m) => (m === "more" ? null : "more"));
               setShowMoreTemplates(false);
             }}
-            className={`px-2 py-1.5 rounded text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${showMoreMenu
-              ? "bg-navy text-white"
-              : "text-gray-700 hover:bg-gray-200"
-              }`}
+            className={`px-2 py-1.5 rounded text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+              activeToolbarMenu === "more"
+                ? "bg-navy text-white"
+                : "text-gray-700 hover:bg-gray-200"
+            }`}
             title="More formatting and editorial tools"
             aria-label="More formatting options"
-            aria-expanded={showMoreMenu}
+            aria-expanded={activeToolbarMenu === "more"}
           >
             <span>More</span>
             <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -714,87 +1116,72 @@ export default function TipTapEditor({
             </svg>
           </button>
 
-          {showMoreMenu && (
+          {activeToolbarMenu === "more" && (
             <div className="absolute right-0 mt-1.5 w-64 bg-white border border-gray-200 rounded-xl shadow-xl py-1.5 z-30 text-xs text-gray-700">
-              {/* Text Alignment Strip */}
-              <div className="px-3 py-1.5 border-b border-gray-100">
-                <div className="text-[11px] font-semibold text-gray-500 mb-1.5">
-                  Text Alignment
-                </div>
-                <div className="grid grid-cols-4 gap-1">
-                  {(
-                    [
-                      { align: "left", label: "Left", d: "M4 6h16M4 12h10M4 18h14" },
-                      { align: "center", label: "Center", d: "M4 6h16M7 12h10M5 18h14" },
-                      { align: "right", label: "Right", d: "M4 6h16M10 12h10M6 18h14" },
-                      { align: "justify", label: "Justify", d: "M4 6h16M4 12h16M4 18h16" },
-                    ] as const
-                  ).map((item) => (
-                    <button
-                      key={item.align}
-                      type="button"
-                      onClick={() => {
-                        editor.chain().focus().setTextAlign(item.align).run();
-                        setShowMoreMenu(false);
-                      }}
-                      className={`py-1.5 rounded flex items-center justify-center border cursor-pointer ${editor.isActive({ textAlign: item.align })
-                        ? "bg-navy text-white border-navy"
-                        : "border-gray-200 text-gray-700 hover:bg-gray-100"
-                        }`}
-                      title={`Align ${item.label}`}
-                      aria-label={`Align ${item.label}`}
-                    >
-                      <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d={item.d} />
-                      </svg>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Strikethrough & Indent/Outdent */}
-              <button
-                type="button"
-                onClick={() => {
-                  editor.chain().focus().toggleStrike().run();
-                  setShowMoreMenu(false);
-                }}
-                className="w-full px-3 py-2 text-left hover:bg-gray-50 flex items-center justify-between cursor-pointer"
-              >
-                <span className="line-through">Strikethrough</span>
-                {editor.isActive("strike") && <span className="text-navy font-semibold">On</span>}
-              </button>
-
-              <div className="grid grid-cols-2 gap-1 px-3 py-1">
+              {/* Superscript & Subscript */}
+              <div className="grid grid-cols-2 gap-1 px-3 py-1.5 border-b border-gray-100">
                 <button
                   type="button"
-                  disabled={!isInList || !editor.can().sinkListItem("listItem")}
                   onClick={() => {
-                    editor.chain().focus().sinkListItem("listItem").run();
-                    setShowMoreMenu(false);
+                    editor.chain().focus().toggleSuperscript().run();
+                    setActiveToolbarMenu(null);
                   }}
-                  className="px-2 py-1.5 rounded border border-gray-200 hover:bg-gray-50 disabled:opacity-40 text-center cursor-pointer"
+                  className={`px-2 py-1.5 rounded border text-center cursor-pointer ${
+                    editor.isActive("superscript")
+                      ? "bg-navy text-white border-navy font-semibold"
+                      : "border-gray-200 hover:bg-gray-50"
+                  }`}
                 >
-                  Indent &#8677;
+                  X<sup>2</sup> Superscript
                 </button>
                 <button
                   type="button"
-                  disabled={!isInList || !editor.can().liftListItem("listItem")}
                   onClick={() => {
-                    editor.chain().focus().liftListItem("listItem").run();
-                    setShowMoreMenu(false);
+                    editor.chain().focus().toggleSubscript().run();
+                    setActiveToolbarMenu(null);
                   }}
-                  className="px-2 py-1.5 rounded border border-gray-200 hover:bg-gray-50 disabled:opacity-40 text-center cursor-pointer"
+                  className={`px-2 py-1.5 rounded border text-center cursor-pointer ${
+                    editor.isActive("subscript")
+                      ? "bg-navy text-white border-navy font-semibold"
+                      : "border-gray-200 hover:bg-gray-50"
+                  }`}
                 >
-                  Outdent &#8676;
+                  X<sub>2</sub> Subscript
                 </button>
               </div>
+
+              {isInList && (
+                <div className="grid grid-cols-2 gap-1 px-3 py-1 border-b border-gray-100">
+                  <button
+                    type="button"
+                    disabled={!editor.can().sinkListItem("listItem")}
+                    onClick={() => {
+                      editor.chain().focus().sinkListItem("listItem").run();
+                      setActiveToolbarMenu(null);
+                    }}
+                    className="px-2 py-1.5 rounded border border-gray-200 hover:bg-gray-50 disabled:opacity-40 text-center cursor-pointer"
+                  >
+                    Nest Item &#8677;
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!editor.can().liftListItem("listItem")}
+                    onClick={() => {
+                      editor.chain().focus().liftListItem("listItem").run();
+                      setActiveToolbarMenu(null);
+                    }}
+                    className="px-2 py-1.5 rounded border border-gray-200 hover:bg-gray-50 disabled:opacity-40 text-center cursor-pointer"
+                  >
+                    Unnest &#8676;
+                  </button>
+                </div>
+              )}
 
               <button
                 type="button"
                 onClick={() => {
                   editor.chain().focus().setHorizontalRule().run();
-                  setShowMoreMenu(false);
+                  setActiveToolbarMenu(null);
                 }}
                 className="w-full px-3 py-2 text-left hover:bg-gray-50 cursor-pointer"
               >
@@ -807,7 +1194,7 @@ export default function TipTapEditor({
               <button
                 type="button"
                 onClick={() => {
-                  setShowMoreMenu(false);
+                  setActiveToolbarMenu(null);
                   handleOpenEmbedModal();
                 }}
                 className="w-full px-3 py-2 text-left hover:bg-gray-50 flex items-center justify-between cursor-pointer"
@@ -820,7 +1207,7 @@ export default function TipTapEditor({
                 type="button"
                 onClick={() => {
                   editor.chain().focus().insertContent(KEY_HIGHLIGHTS_SNIPPET).run();
-                  setShowMoreMenu(false);
+                  setActiveToolbarMenu(null);
                 }}
                 className="w-full px-3 py-2 text-left hover:bg-gray-50 cursor-pointer"
               >
@@ -831,7 +1218,7 @@ export default function TipTapEditor({
                 type="button"
                 onClick={() => {
                   editor.chain().focus().insertContent(SOURCES_BLOCK_SNIPPET).run();
-                  setShowMoreMenu(false);
+                  setActiveToolbarMenu(null);
                 }}
                 className="w-full px-3 py-2 text-left hover:bg-gray-50 cursor-pointer"
               >
@@ -862,7 +1249,7 @@ export default function TipTapEditor({
                             onChange(tpl.html);
                           }
                           setShowMoreTemplates(false);
-                          setShowMoreMenu(false);
+                          setActiveToolbarMenu(null);
                         }}
                         className="w-full px-4 py-1.5 text-left hover:bg-navy/5 text-gray-700 cursor-pointer"
                       >
@@ -877,10 +1264,7 @@ export default function TipTapEditor({
 
               <button
                 type="button"
-                onClick={() => {
-                  editor.chain().focus().unsetAllMarks().clearNodes().run();
-                  setShowMoreMenu(false);
-                }}
+                onClick={handleClearFormatting}
                 className="w-full px-3 py-2 text-left hover:bg-gray-50 cursor-pointer"
               >
                 Clear formatting
@@ -890,7 +1274,7 @@ export default function TipTapEditor({
                 type="button"
                 onClick={() => {
                   setShowShortcuts((s) => !s);
-                  setShowMoreMenu(false);
+                  setActiveToolbarMenu(null);
                 }}
                 className="w-full px-3 py-2 text-left hover:bg-gray-50 flex items-center justify-between cursor-pointer"
               >
@@ -902,7 +1286,7 @@ export default function TipTapEditor({
                 type="button"
                 onClick={() => {
                   setIsFullscreen((f) => !f);
-                  setShowMoreMenu(false);
+                  setActiveToolbarMenu(null);
                 }}
                 className="w-full px-3 py-2 text-left hover:bg-gray-50 cursor-pointer"
               >
@@ -981,24 +1365,44 @@ export default function TipTapEditor({
       {/* Keyboard Shortcuts Helper */}
       {showShortcuts && (
         <div className="bg-blue-50/70 border-b border-blue-200 px-3 py-2 text-[11px] text-navy flex flex-wrap gap-x-4 gap-y-1">
-          <span><strong>Ctrl/Cmd+B</strong> Bold</span>
-          <span><strong>Ctrl/Cmd+I</strong> Italic</span>
-          <span><strong>Ctrl/Cmd+U</strong> Underline</span>
-          <span><strong>Ctrl/Cmd+Shift+S</strong> Strike</span>
-          <span><strong>Ctrl/Cmd+Alt+2/3/4</strong> H2/H3/H4</span>
-          <span><strong>Tab / Shift+Tab</strong> Nest/Unnest List</span>
-          <span><strong>Ctrl/Cmd+V</strong> Paste Image Upload</span>
-          <span><strong>Esc</strong> Exit Fullscreen</span>
+          <span>
+            <strong>Ctrl/Cmd+B</strong> Bold
+          </span>
+          <span>
+            <strong>Ctrl/Cmd+I</strong> Italic
+          </span>
+          <span>
+            <strong>Ctrl/Cmd+U</strong> Underline
+          </span>
+          <span>
+            <strong>Ctrl/Cmd+K</strong> Insert / Edit Link
+          </span>
+          <span>
+            <strong>Ctrl/Cmd+Shift+S</strong> Strike
+          </span>
+          <span>
+            <strong>Ctrl/Cmd+Alt+2/3/4</strong> H2/H3/H4
+          </span>
+          <span>
+            <strong>Tab / Shift+Tab</strong> Indent / Outdent
+          </span>
+          <span>
+            <strong>Ctrl/Cmd+V</strong> Paste Image Upload
+          </span>
+          <span>
+            <strong>Esc</strong> Exit Fullscreen
+          </span>
         </div>
       )}
 
       {/* Inline Clipboard Upload Status */}
       {inlineUploadStatus.state !== "idle" && (
         <div
-          className={`px-3 py-1.5 border-b text-xs flex items-center justify-between ${inlineUploadStatus.state === "error"
-            ? "bg-red-50 border-red-200 text-red-700"
-            : "bg-blue-50 border-blue-200 text-navy"
-            }`}
+          className={`px-3 py-1.5 border-b text-xs flex items-center justify-between ${
+            inlineUploadStatus.state === "error"
+              ? "bg-red-50 border-red-200 text-red-700"
+              : "bg-blue-50 border-blue-200 text-navy"
+          }`}
         >
           <span>{inlineUploadStatus.message}</span>
           {inlineUploadStatus.state === "error" && (
@@ -1013,64 +1417,30 @@ export default function TipTapEditor({
         </div>
       )}
 
-      {/* Inline Link Popover */}
-      {showLinkPopover && (
-        <div className="bg-amber-50/80 border-b border-amber-200 px-3 py-2 flex flex-wrap items-center gap-2 text-xs">
-          <span className="font-semibold text-navy">
-            {isEditingExistingLink ? "Edit Link:" : "Insert Link:"}
-          </span>
-          <input
-            type="url"
-            value={linkUrl}
-            onChange={(e) => {
-              setLinkUrl(e.target.value);
-              setLinkError("");
-            }}
-            placeholder="https://example.com"
-            autoFocus
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                handleApplyLink();
-              } else if (e.key === "Escape") {
-                setShowLinkPopover(false);
-                setSavedSelection(null);
-              }
-            }}
-            className="flex-1 min-w-[200px] px-2.5 py-1 text-xs bg-white border border-gray-300 rounded focus:ring-1 focus:ring-navy outline-none"
-          />
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={handleApplyLink}
-              className="px-3 py-1 bg-navy text-white hover:bg-navy/90 font-medium rounded cursor-pointer"
-            >
-              Apply
-            </button>
-            {isEditingExistingLink && (
-              <button
-                type="button"
-                onClick={handleRemoveLink}
-                className="px-2.5 py-1 bg-white border border-red-300 text-red-600 hover:bg-red-50 font-medium rounded cursor-pointer"
-              >
-                Remove
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                setShowLinkPopover(false);
-                setSavedSelection(null);
-                setLinkError("");
-              }}
-              className="px-2 py-1 text-gray-500 hover:text-gray-700 rounded cursor-pointer"
-            >
-              Cancel
-            </button>
-          </div>
-          {linkError && <span className="w-full text-[11px] text-red-600">{linkError}</span>}
-        </div>
-      )}
+      {/* Hyperlink Insertion / Edit Modal */}
+      <LinkDialogModal
+        open={showLinkModal}
+        isEditingExisting={isEditingExistingLink}
+        initialText={linkInitialText}
+        initialUrl={linkInitialUrl}
+        initialOpenInNewTab={linkInitialNewTab}
+        onClose={handleCloseLinkModal}
+        onApply={handleApplyLink}
+        onRemove={isEditingExistingLink ? handleRemoveLink : undefined}
+      />
+
+      {/* Also Read / Read More Editorial Block Modal */}
+      <AlsoReadModal
+        open={showAlsoReadModal}
+        isEditingExisting={Boolean(editingAlsoRead)}
+        initialValues={editingAlsoRead ?? undefined}
+        onClose={() => {
+          setShowAlsoReadModal(false);
+          setEditingAlsoRead(null);
+        }}
+        onConfirm={handleConfirmAlsoRead}
+        onRemove={editingAlsoRead ? handleRemoveAlsoRead : undefined}
+      />
 
       {/* Professional Image Upload / URL / Media Library Modal */}
       <ImageInsertModal
@@ -1091,7 +1461,12 @@ export default function TipTapEditor({
               <div className="flex items-center gap-2">
                 <span className="p-1.5 rounded-md bg-navy text-saffron">
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth="2"
+                      d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"
+                    />
                   </svg>
                 </span>
                 <h3 className="text-base font-bold text-navy">Embed Social Media</h3>
@@ -1140,10 +1515,11 @@ export default function TipTapEditor({
                 ).map((p) => (
                   <span
                     key={p.id}
-                    className={`px-2 py-0.5 rounded-full border transition-all ${detectedPlatform === p.id
-                      ? `${p.active} font-bold shadow-xs`
-                      : "bg-gray-100 text-gray-600 border-gray-200"
-                      }`}
+                    className={`px-2 py-0.5 rounded-full border transition-all ${
+                      detectedPlatform === p.id
+                        ? `${p.active} font-bold shadow-xs`
+                        : "bg-gray-100 text-gray-600 border-gray-200"
+                    }`}
                   >
                     {p.label}
                   </span>
@@ -1179,14 +1555,16 @@ export default function TipTapEditor({
 
       {/* Editor Content Area with Placeholder */}
       <div
-        className={`relative ${isFullscreen ? "flex-1 overflow-y-auto max-w-4xl w-full mx-auto py-6 px-4" : ""
-          }`}
+        className={`relative ${
+          isFullscreen ? "flex-1 overflow-y-auto max-w-4xl w-full mx-auto py-6 px-4" : ""
+        }`}
       >
         {editor.isEmpty && (
           <p
             aria-hidden="true"
-            className={`pointer-events-none select-none absolute text-gray-400 text-sm sm:text-base font-sans ${isFullscreen ? "top-10 left-8 sm:left-9" : "top-4 sm:top-5 left-4 sm:left-5"
-              }`}
+            className={`pointer-events-none select-none absolute text-gray-400 text-sm sm:text-base font-sans ${
+              isFullscreen ? "top-10 left-8 sm:left-9" : "top-4 sm:top-5 left-4 sm:left-5"
+            }`}
           >
             {placeholder}
           </p>

@@ -94,6 +94,11 @@ export const articleSchema = z.object({
 export type ArticleFormData = z.infer<typeof articleSchema>;
 
 const ALLOWED_TEXT_ALIGN = [/^left$/, /^right$/, /^center$/, /^justify$/];
+const ALLOWED_COLOR_VALUE = [
+  /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/,
+  /^rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)$/,
+];
+const ALLOWED_INDENT_VALUE = [/^(?:0|[1-9]\d{0,2}(?:\.\d+)?)(?:px|rem|em)$/];
 
 export function sanitizeArticleContent(rawHtml: string): string {
   if (!rawHtml) return "";
@@ -120,6 +125,9 @@ export function sanitizeArticleContent(rawHtml: string): string {
       "del",
       "strike",
       "u",
+      "mark",
+      "sup",
+      "sub",
       "code",
       "hr",
       "br",
@@ -140,6 +148,7 @@ export function sanitizeArticleContent(rawHtml: string): string {
       "pre",
       "img",
       "span",
+      "font",
       "iframe",
     ],
     disallowedTagsMode: "discard",
@@ -169,19 +178,26 @@ export function sanitizeArticleContent(rawHtml: string): string {
       ],
       figcaption: ["class", "data-credit"],
       span: ["class", "style"],
-      p: ["class", "style"],
+      font: ["color"],
+      mark: ["class", "style", "data-color"],
+      sup: ["class"],
+      sub: ["class"],
+      p: ["class", "style", "data-indent"],
       div: [
         "class",
         "data-social-embed",
         "data-platform",
         "data-url",
         "data-editorial-block",
+        "data-label",
+        "data-title",
+        "data-href",
         "style",
       ],
       section: ["class", "data-editorial-block"],
-      h2: ["class", "style"],
-      h3: ["class", "style"],
-      h4: ["class", "style"],
+      h2: ["class", "style", "data-indent"],
+      h3: ["class", "style", "data-indent"],
+      h4: ["class", "style", "data-indent"],
       h5: ["class", "style"],
       h6: ["class", "style"],
       li: ["class", "style"],
@@ -193,6 +209,7 @@ export function sanitizeArticleContent(rawHtml: string): string {
       blockquote: [
         "class",
         "style",
+        "data-indent",
         "data-instgrm-permalink",
         "data-instgrm-version",
         "data-dnt",
@@ -217,6 +234,16 @@ export function sanitizeArticleContent(rawHtml: string): string {
     allowedStyles: {
       "*": {
         "text-align": ALLOWED_TEXT_ALIGN,
+        "margin-left": ALLOWED_INDENT_VALUE,
+        "padding-left": ALLOWED_INDENT_VALUE,
+      },
+      span: {
+        color: ALLOWED_COLOR_VALUE,
+        "background-color": ALLOWED_COLOR_VALUE,
+      },
+      mark: {
+        "background-color": ALLOWED_COLOR_VALUE,
+        color: ALLOWED_COLOR_VALUE,
       },
       col: {
         width: [/^\d{1,4}(px|%|rem)$/],
@@ -256,6 +283,18 @@ export function sanitizeArticleContent(rawHtml: string): string {
     transformTags: {
       // Guarantee a single primary H1 on public article pages by demoting pasted H1 headings
       h1: "h2",
+      font: (_tagName, attribs) => {
+        const rawColor = (attribs.color || "").trim();
+        const isSafeColor = ALLOWED_COLOR_VALUE.some((rx) => rx.test(rawColor));
+        const fontAttribs: sanitizeHtml.Attributes = {};
+        if (isSafeColor) {
+          fontAttribs.style = `color: ${rawColor}`;
+        }
+        return {
+          tagName: "span",
+          attribs: fontAttribs,
+        };
+      },
       a: (_tagName, attribs) => {
         const hrefCheck = attribs.href ? validateSafeHref(attribs.href) : { valid: false };
         if (!hrefCheck.valid || !hrefCheck.url) {
@@ -266,12 +305,18 @@ export function sanitizeArticleContent(rawHtml: string): string {
             attribs: fallbackAttribs,
           };
         }
+        const openInNewTab = attribs.target === "_blank";
         const safeAttribs: sanitizeHtml.Attributes = {
           ...attribs,
           href: hrefCheck.url,
-          target: "_blank",
-          rel: "noopener noreferrer",
         };
+        if (openInNewTab) {
+          safeAttribs.target = "_blank";
+          safeAttribs.rel = "noopener noreferrer";
+        } else {
+          delete safeAttribs.target;
+          delete safeAttribs.rel;
+        }
         return {
           tagName: "a",
           attribs: safeAttribs,
