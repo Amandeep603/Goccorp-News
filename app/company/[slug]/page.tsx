@@ -41,6 +41,15 @@ export async function generateMetadata({
     notFound();
   }
 
+  const totalArticles = await prisma.article.count({
+    where: {
+      ...getPublicArticleWhere(),
+      companyId: company.id,
+    },
+  });
+  const totalPages = Math.max(1, Math.ceil(totalArticles / ITEMS_PER_PAGE));
+  const shouldNoIndex = totalArticles === 0 || pageNum > totalPages;
+
   const baseTitle = company.sector
     ? `${company.name} (${company.sector}) News & Updates`
     : `${company.name} News & Updates`;
@@ -58,7 +67,7 @@ export async function generateMetadata({
     alternates: {
       canonical: canonicalUrl,
     },
-    ...(pageNum > 50 ? { robots: { index: false, follow: true } } : {}),
+    ...(shouldNoIndex ? { robots: { index: false, follow: true } } : {}),
     openGraph: {
       title: `${title} | ${SITE_NAME}`,
       description,

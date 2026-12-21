@@ -1,3 +1,4 @@
+import { unstable_cache } from "next/cache";
 import prisma from "@/lib/prisma";
 
 export type SubItem = {
@@ -15,8 +16,8 @@ export type NavItem = {
   subItems?: SubItem[];
 };
 
-export async function getNavbarCategories(): Promise<NavItem[]> {
-  try {
+const fetchCachedNavbarCategories = unstable_cache(
+  async (): Promise<NavItem[]> => {
     const topLevelCategories = await prisma.category.findMany({
       where: { parentId: null },
       orderBy: [{ order: "asc" }, { name: "asc" }],
@@ -49,6 +50,14 @@ export async function getNavbarCategories(): Promise<NavItem[]> {
         })),
       };
     });
+  },
+  ["navbar-categories"],
+  { revalidate: 300, tags: ["navbar-categories"] }
+);
+
+export async function getNavbarCategories(): Promise<NavItem[]> {
+  try {
+    return await fetchCachedNavbarCategories();
   } catch (error) {
     console.error("[GET_NAVBAR_CATEGORIES_ERROR]", error);
     return [];

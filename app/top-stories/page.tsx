@@ -8,6 +8,8 @@ import { t } from "@/lib/i18n";
 import {
   SITE_NAME,
   DEFAULT_OG_IMAGE,
+  DEFAULT_OG_IMAGE_WIDTH,
+  DEFAULT_OG_IMAGE_HEIGHT,
   getBaseUrl,
   getOrganizationNode,
   buildBreadcrumbList,
@@ -27,6 +29,23 @@ export async function generateMetadata({
 }: TopStoriesPageProps): Promise<Metadata> {
   const { page } = await searchParams;
   const pageNum = Math.max(1, parseInt(page || "1", 10) || 1);
+  const publicWhere = getPublicArticleWhere();
+  const [flaggedCount, allPublishedCount] = await Promise.all([
+    prisma.article.count({
+      where: {
+        AND: [
+          publicWhere,
+          { OR: [{ isTopStory: true }, { isFeatured: true }] },
+        ],
+      },
+    }),
+    prisma.article.count({ where: publicWhere }),
+  ]);
+  const effectiveCount =
+    flaggedCount < 5 && pageNum === 1 ? Math.min(10, allPublishedCount) : flaggedCount;
+  const totalPages = Math.max(1, Math.ceil(effectiveCount / ITEMS_PER_PAGE));
+  const shouldNoIndex = effectiveCount === 0 || pageNum > totalPages;
+
   const title = pageNum > 1 ? `Top Stories — Page ${pageNum}` : "Top Stories";
   const description = "Explore top editorial stories, breaking reports, and featured developments across India's PSU and corporate sectors.";
   const canonicalUrl = pageNum > 1 ? `/top-stories?page=${pageNum}` : "/top-stories";
@@ -37,6 +56,7 @@ export async function generateMetadata({
     alternates: {
       canonical: canonicalUrl,
     },
+    ...(shouldNoIndex ? { robots: { index: false, follow: true } } : {}),
     openGraph: {
       title: `${title} | ${SITE_NAME}`,
       description,
@@ -45,8 +65,8 @@ export async function generateMetadata({
       images: [
         {
           url: DEFAULT_OG_IMAGE,
-          width: 1200,
-          height: 630,
+          width: DEFAULT_OG_IMAGE_WIDTH,
+          height: DEFAULT_OG_IMAGE_HEIGHT,
           alt: `${title} | ${SITE_NAME}`,
         },
       ],

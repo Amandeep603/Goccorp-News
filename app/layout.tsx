@@ -8,7 +8,15 @@ import GoogleAnalyticsConsent from "@/components/analytics/GoogleAnalyticsConsen
 import CloudflareWebAnalytics from "@/components/analytics/CloudflareWebAnalytics";
 import AdSenseScript from "@/components/ads/AdSenseScript";
 import { getPublicAdSenseConfig, shouldExposeAdSenseVerificationMeta } from "@/lib/adsense";
-import { getBaseUrl, SITE_NAME, DEFAULT_SITE_TITLE, DEFAULT_SITE_DESCRIPTION, DEFAULT_OG_IMAGE } from "@/lib/seo";
+import {
+  getBaseUrl,
+  SITE_NAME,
+  DEFAULT_SITE_TITLE,
+  DEFAULT_SITE_DESCRIPTION,
+  DEFAULT_OG_IMAGE,
+  DEFAULT_OG_IMAGE_WIDTH,
+  DEFAULT_OG_IMAGE_HEIGHT,
+} from "@/lib/seo";
 import { getNavbarCategories } from "@/lib/categories";
 
 const inter = Inter({
@@ -73,8 +81,8 @@ export const metadata: Metadata = {
     images: [
       {
         url: DEFAULT_OG_IMAGE,
-        width: 1200,
-        height: 630,
+        width: DEFAULT_OG_IMAGE_WIDTH,
+        height: DEFAULT_OG_IMAGE_HEIGHT,
         alt: SITE_NAME,
       },
     ],

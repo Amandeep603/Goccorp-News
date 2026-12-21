@@ -7,6 +7,8 @@ import PageBreadcrumbs from "@/components/public/PageBreadcrumbs";
 import {
   SITE_NAME,
   DEFAULT_OG_IMAGE,
+  DEFAULT_OG_IMAGE_WIDTH,
+  DEFAULT_OG_IMAGE_HEIGHT,
   OFFICIAL_EMAIL,
   getBaseUrl,
   getOrganizationNode,
@@ -34,8 +36,8 @@ export const metadata: Metadata = {
     images: [
       {
         url: DEFAULT_OG_IMAGE,
-        width: 1200,
-        height: 630,
+        width: DEFAULT_OG_IMAGE_WIDTH,
+        height: DEFAULT_OG_IMAGE_HEIGHT,
         alt: `${PAGE_TITLE} | ${SITE_NAME}`,
       },
     ],

@@ -7,6 +7,8 @@ import ArticleCard from "@/components/public/ArticleCard";
 import {
   SITE_NAME,
   DEFAULT_OG_IMAGE,
+  DEFAULT_OG_IMAGE_WIDTH,
+  DEFAULT_OG_IMAGE_HEIGHT,
   getBaseUrl,
   getOrganizationNode,
   buildBreadcrumbList,
@@ -26,6 +28,28 @@ export async function generateMetadata({
 }: HindiNewsPageProps): Promise<Metadata> {
   const { page } = await searchParams;
   const pageNum = Math.max(1, parseInt(page || "1", 10) || 1);
+
+  const hindiCategory = await prisma.category.findFirst({
+    where: {
+      OR: [
+        { slug: "hindi-news" },
+        { name: "हिन्दी न्यूज़" },
+        { name: "Hindi News" },
+      ],
+    },
+    include: { children: { select: { id: true } } },
+  });
+  const categoryIds = hindiCategory
+    ? [hindiCategory.id, ...hindiCategory.children.map((c) => c.id)]
+    : [];
+  const totalCount = await prisma.article.count({
+    where: categoryIds.length > 0
+      ? { ...getPublicArticleWhere(), categoryId: { in: categoryIds } }
+      : { ...getPublicArticleWhere(), category: { slug: "hindi-news" } },
+  });
+  const totalPages = Math.max(1, Math.ceil(totalCount / ITEMS_PER_PAGE));
+  const shouldNoIndex = totalCount === 0 || pageNum > totalPages;
+
   const title =
     pageNum > 1
       ? `हिन्दी न्यूज़ (Hindi News) — Page ${pageNum}`
@@ -40,6 +64,7 @@ export async function generateMetadata({
     alternates: {
       canonical: canonicalUrl,
     },
+    ...(shouldNoIndex ? { robots: { index: false, follow: true } } : {}),
     openGraph: {
       title: `${title} | ${SITE_NAME}`,
       description,
@@ -49,8 +74,8 @@ export async function generateMetadata({
       images: [
         {
           url: DEFAULT_OG_IMAGE,
-          width: 1200,
-          height: 630,
+          width: DEFAULT_OG_IMAGE_WIDTH,
+          height: DEFAULT_OG_IMAGE_HEIGHT,
           alt: `${title} | ${SITE_NAME}`,
         },
       ],

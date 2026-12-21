@@ -10,6 +10,8 @@ import {
   DEFAULT_SITE_TITLE,
   DEFAULT_SITE_DESCRIPTION,
   DEFAULT_OG_IMAGE,
+  DEFAULT_OG_IMAGE_WIDTH,
+  DEFAULT_OG_IMAGE_HEIGHT,
   SITE_NAME,
   getHomeStructuredData,
   serializeJsonLd,
@@ -25,6 +27,11 @@ export const metadata: Metadata = {
   description: DEFAULT_SITE_DESCRIPTION,
   alternates: {
     canonical: "/",
+    types: {
+      "application/rss+xml": [
+        { url: "/rss.xml", title: "GovCorp News RSS Feed" },
+      ],
+    },
   },
   openGraph: {
     title: DEFAULT_SITE_TITLE,
@@ -34,8 +41,8 @@ export const metadata: Metadata = {
     images: [
       {
         url: DEFAULT_OG_IMAGE,
-        width: 1200,
-        height: 630,
+        width: DEFAULT_OG_IMAGE_WIDTH,
+        height: DEFAULT_OG_IMAGE_HEIGHT,
         alt: SITE_NAME,
       },
     ],

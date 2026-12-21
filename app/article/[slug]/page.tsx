@@ -9,6 +9,8 @@ import {
   getAbsoluteUrl,
   SITE_NAME,
   DEFAULT_OG_IMAGE,
+  DEFAULT_OG_IMAGE_WIDTH,
+  DEFAULT_OG_IMAGE_HEIGHT,
   getOrganizationNode,
   buildBreadcrumbList,
   getNewsArticleImageVariants,
@@ -17,6 +19,21 @@ import {
 } from "@/lib/seo";
 
 export const revalidate = 300;
+export const dynamicParams = true;
+
+export async function generateStaticParams() {
+  try {
+    const articles = await prisma.article.findMany({
+      where: getPublicArticleWhere(),
+      select: { slug: true },
+      orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
+      take: 50,
+    });
+    return articles.map((article) => ({ slug: article.slug }));
+  } catch {
+    return [];
+  }
+}
 
 interface ArticlePageProps {
   params: Promise<{ slug: string }>;
@@ -115,8 +132,8 @@ export async function generateMetadata({
       images: [
         {
           url: ogImageUrl,
-          width: 1200,
-          height: 675,
+          width: rawOgImg ? 1200 : DEFAULT_OG_IMAGE_WIDTH,
+          height: rawOgImg ? 675 : DEFAULT_OG_IMAGE_HEIGHT,
           alt: ogImageAlt,
         },
       ],
@@ -178,27 +195,52 @@ export default async function ArticlePage({ params }: ArticlePageProps) {
 
   const displaySummary = rawDescription || plainContentFallback;
 
-  // 3. Fetch 3 real related articles from the same category
+  // 3. Fetch up to 4 real related articles (same category first, then shared tags/company)
   const relatedCategoryIds = article.categoryId
     ? [
-      article.categoryId,
-      ...(article.category?.parentId ? [article.category.parentId] : []),
-    ]
+        article.categoryId,
+        ...(article.category?.parentId ? [article.category.parentId] : []),
+      ]
     : [];
 
-  const relatedArticles =
+  const sameCategoryRelated =
     relatedCategoryIds.length > 0
       ? await prisma.article.findMany({
-        where: {
-          ...getPublicArticleWhere(),
-          id: { not: article.id },
-          categoryId: { in: relatedCategoryIds },
-        },
-        include: { category: true, author: true, company: true },
-        orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
-        take: 3,
-      })
+          where: {
+            ...getPublicArticleWhere(),
+            id: { not: article.id },
+            categoryId: { in: relatedCategoryIds },
+          },
+          include: { category: true, author: true, company: true },
+          orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
+          take: 4,
+        })
       : [];
+
+  const relatedArticles = [...sameCategoryRelated];
+  if (
+    relatedArticles.length < 4 &&
+    (article.tagIds.length > 0 || Boolean(article.companyId))
+  ) {
+    const excludeIds = [article.id, ...relatedArticles.map((item) => item.id)];
+    const tagOrCompanyFilters = [
+      ...(article.tagIds.length > 0
+        ? [{ tagIds: { hasSome: article.tagIds } }]
+        : []),
+      ...(article.companyId ? [{ companyId: article.companyId }] : []),
+    ];
+    const fallbackRelated = await prisma.article.findMany({
+      where: {
+        ...getPublicArticleWhere(),
+        id: { notIn: excludeIds },
+        OR: tagOrCompanyFilters,
+      },
+      include: { category: true, author: true, company: true },
+      orderBy: [{ publishedAt: "desc" }, { createdAt: "desc" }],
+      take: 4 - relatedArticles.length,
+    });
+    relatedArticles.push(...fallbackRelated);
+  }
 
   const baseUrl = getBaseUrl();
   const articleUrl = `${baseUrl}/article/${article.slug}`;
@@ -244,6 +286,9 @@ export default async function ArticlePage({ params }: ArticlePageProps) {
         name: article.author.name,
         ...(article.author.slug
           ? { url: `${baseUrl}/author/${article.author.slug}` }
+          : {}),
+        ...(!isWireOrDeskAuthor && article.author.imageUrl?.trim()
+          ? { image: getAbsoluteUrl(article.author.imageUrl.trim()) }
           : {}),
       },
     ]

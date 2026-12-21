@@ -36,11 +36,14 @@ export function getAbsoluteUrl(path: string): string {
 
 export const SITE_NAME = "GovCorp News";
 export const SITE_TAGLINE = "India's PSU & Corporate News Network";
-export const DEFAULT_SITE_TITLE = "GovCorp News — India's PSU & Corporate News Network";
+export const DEFAULT_SITE_TITLE =
+  "GovCorp News — PSU News India, Corporate & Government Policy";
 export const DEFAULT_SITE_DESCRIPTION =
-  "Independent reporting, in-depth analysis, and exclusive insights on India's public sector undertakings (PSUs), central public enterprises, corporate governance, and government policy.";
+  "GovCorp News delivers authoritative PSU news in India, public sector updates, PSU appointments, government policy news, and corporate developments.";
 
 export const DEFAULT_OG_IMAGE = "/logo.png";
+export const DEFAULT_OG_IMAGE_WIDTH = 540;
+export const DEFAULT_OG_IMAGE_HEIGHT = 195;
 
 export const OFFICIAL_LINKEDIN_URL = "https://www.linkedin.com/company/govcorpnews/";
 export const OFFICIAL_X_URL = "https://x.com/GovCorpNews";
@@ -63,12 +66,13 @@ export function getOrganizationNode(baseUrl: string) {
     "@type": "NewsMediaOrganization",
     "@id": `${baseUrl}/#organization`,
     name: SITE_NAME,
+    alternateName: ["GovCorpNews", "Gov Corp News"],
     url: `${baseUrl}/`,
     logo: {
       "@type": "ImageObject",
       url: getAbsoluteUrl("/logo.png"),
-      width: 600,
-      height: 60,
+      width: DEFAULT_OG_IMAGE_WIDTH,
+      height: DEFAULT_OG_IMAGE_HEIGHT,
     },
     description: DEFAULT_SITE_DESCRIPTION,
     sameAs: SOCIAL_LINKS,
@@ -104,6 +108,7 @@ export function getHomeStructuredData() {
         "@id": websiteId,
         url: `${baseUrl}/`,
         name: SITE_NAME,
+        alternateName: ["GovCorpNews", "Gov Corp News"],
         description: DEFAULT_SITE_DESCRIPTION,
         publisher: {
           "@id": orgId,
@@ -266,15 +271,15 @@ export function getNewsArticleImageVariants(absoluteImageUrl: string): string[] 
   ) {
     const v16x9 = absoluteImageUrl.replace(
       "/image/upload/",
-      "/image/upload/c_fill,g_auto,w_1600,h_900,f_auto,q_auto/"
+      "/image/upload/c_lfill,g_auto,w_1600,h_900,f_auto,q_auto/"
     );
     const v4x3 = absoluteImageUrl.replace(
       "/image/upload/",
-      "/image/upload/c_fill,g_auto,w_1200,h_900,f_auto,q_auto/"
+      "/image/upload/c_lfill,g_auto,w_1200,h_900,f_auto,q_auto/"
     );
     const v1x1 = absoluteImageUrl.replace(
       "/image/upload/",
-      "/image/upload/c_fill,g_auto,w_1200,h_1200,f_auto,q_auto/"
+      "/image/upload/c_lfill,g_auto,w_1200,h_1200,f_auto,q_auto/"
     );
     return Array.from(new Set([absoluteImageUrl, v16x9, v4x3, v1x1]));
   }

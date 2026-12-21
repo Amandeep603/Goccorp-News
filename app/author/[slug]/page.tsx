@@ -70,6 +70,15 @@ export async function generateMetadata({
     permanentRedirect(`/author/${author.slug || slug}`);
   }
 
+  const totalArticles = await prisma.article.count({
+    where: {
+      ...getPublicArticleWhere(),
+      authorId: author.id,
+    },
+  });
+  const totalPages = Math.max(1, Math.ceil(totalArticles / ITEMS_PER_PAGE));
+  const shouldNoIndex = totalArticles === 0 || pageNum > totalPages;
+
   const baseTitle = `${author.name} — Articles`;
   const title = pageNum > 1 ? `${baseTitle} (Page ${pageNum})` : baseTitle;
   const fallbackDesc = `Read all reporting, analysis, and articles by ${author.name} on GovCorp News.`;
@@ -89,6 +98,7 @@ export async function generateMetadata({
     alternates: {
       canonical: canonicalUrl,
     },
+    ...(shouldNoIndex ? { robots: { index: false, follow: true } } : {}),
     openGraph: {
       title: `${title} | ${SITE_NAME}`,
       description,

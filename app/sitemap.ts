@@ -135,14 +135,19 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: "hourly",
       priority: 0.9,
     },
-    {
-      url: `${baseUrl}/hindi-news`,
-      ...(hindiLastModified ? { lastModified: hindiLastModified } : {}),
-      changeFrequency: "daily",
-      priority: 0.9,
-    },
+    ...(hindiLastModified
+      ? [
+          {
+            url: `${baseUrl}/hindi-news`,
+            lastModified: hindiLastModified,
+            changeFrequency: "daily" as const,
+            priority: 0.9,
+          },
+        ]
+      : []),
     {
       url: `${baseUrl}/about-us`,
+      lastModified: POLICY_LAST_UPDATED,
       changeFrequency: "monthly",
       priority: 0.6,
     },
@@ -154,6 +159,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     },
     {
       url: `${baseUrl}/contact-us`,
+      lastModified: POLICY_LAST_UPDATED,
       changeFrequency: "monthly",
       priority: 0.6,
     },
@@ -230,9 +236,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.8,
     }));
 
-  // 4. Authors (with valid slugs)
+  // 4. Authors (with valid slugs and at least 1 published article)
   const authorRoutes: MetadataRoute.Sitemap = authors
-    .filter((a) => a.slug && a.slug.trim() !== "")
+    .filter((a) => a.slug && a.slug.trim() !== "" && latestByAuthor.has(a.id))
     .map((author) => {
       const authorLastMod = latestByAuthor.get(author.id);
       return {
@@ -243,9 +249,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       };
     });
 
-  // 5. Company Profile Pages
+  // 5. Company Profile Pages (only companies with at least 1 published article)
   const companyRoutes: MetadataRoute.Sitemap = companies
-    .filter((c) => c.slug && c.slug.trim() !== "")
+    .filter((c) => c.slug && c.slug.trim() !== "" && latestByCompany.has(c.id))
     .map((company) => {
       const companyLastMod = latestByCompany.get(company.id);
       return {

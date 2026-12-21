@@ -10,6 +10,8 @@ import {
   getBaseUrl,
   SITE_NAME,
   DEFAULT_OG_IMAGE,
+  DEFAULT_OG_IMAGE_WIDTH,
+  DEFAULT_OG_IMAGE_HEIGHT,
   getOrganizationNode,
   buildBreadcrumbList,
   serializeJsonLd,
@@ -42,12 +44,25 @@ export async function generateMetadata({
 
   const category = await prisma.category.findFirst({
     where: { slug },
-    include: { parent: true },
+    include: {
+      parent: true,
+      children: { select: { id: true } },
+    },
   });
 
   if (!category) {
     notFound();
   }
+
+  const targetCategoryIds = [category.id, ...category.children.map((c) => c.id)];
+  const totalArticles = await prisma.article.count({
+    where: {
+      ...getPublicArticleWhere(),
+      categoryId: { in: targetCategoryIds },
+    },
+  });
+  const totalPages = Math.max(1, Math.ceil(totalArticles / ITEMS_PER_PAGE));
+  const shouldNoIndex = totalArticles === 0 || pageNum > totalPages;
 
   const categoryTitle = category.name;
   const baseTitle = `${categoryTitle} News`;
@@ -66,7 +81,7 @@ export async function generateMetadata({
     alternates: {
       canonical: canonicalUrl,
     },
-    ...(pageNum > 50 ? { robots: { index: false, follow: true } } : {}),
+    ...(shouldNoIndex ? { robots: { index: false, follow: true } } : {}),
     openGraph: {
       title: `${title} | ${SITE_NAME}`,
       description,
@@ -75,8 +90,8 @@ export async function generateMetadata({
       images: [
         {
           url: DEFAULT_OG_IMAGE,
-          width: 1200,
-          height: 630,
+          width: DEFAULT_OG_IMAGE_WIDTH,
+          height: DEFAULT_OG_IMAGE_HEIGHT,
           alt: `${title} | ${SITE_NAME}`,
         },
       ],
